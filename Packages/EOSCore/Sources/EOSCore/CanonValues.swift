@@ -1,0 +1,127 @@
+import Foundation
+
+/// Human labels for Canon-encoded exposure values (tables after libgphoto2's config.c).
+/// The camera tells us which values are allowed through AvailListChanged events,
+/// so these tables are only used to label them.
+public enum CanonValues {
+    public static let aperture: [UInt32: String] = [
+        0x08: "f/1.0", 0x0b: "f/1.1", 0x0c: "f/1.2", 0x0d: "f/1.2", 0x10: "f/1.4", 0x13: "f/1.6",
+        0x14: "f/1.8", 0x15: "f/1.8", 0x18: "f/2.0", 0x1b: "f/2.2", 0x1c: "f/2.5", 0x1d: "f/2.5",
+        0x20: "f/2.8", 0x23: "f/3.2", 0x24: "f/3.5", 0x25: "f/3.5", 0x28: "f/4.0", 0x2b: "f/4.5",
+        0x2c: "f/4.5", 0x2d: "f/5.0", 0x30: "f/5.6", 0x33: "f/6.3", 0x34: "f/6.7", 0x35: "f/7.1",
+        0x38: "f/8.0", 0x3b: "f/9.0", 0x3c: "f/9.5", 0x3d: "f/10", 0x40: "f/11", 0x43: "f/13",
+        0x44: "f/13", 0x45: "f/14", 0x48: "f/16", 0x4b: "f/18", 0x4c: "f/19", 0x4d: "f/20",
+        0x50: "f/22", 0x53: "f/25", 0x54: "f/27", 0x55: "f/29", 0x58: "f/32", 0x5b: "f/36",
+        0x5c: "f/38", 0x5d: "f/40", 0x60: "f/45", 0x63: "f/51", 0x64: "f/54", 0x65: "f/57",
+        0x68: "f/64", 0x6b: "f/72", 0x6c: "f/76", 0x6d: "f/80", 0x70: "f/91",
+    ]
+
+    public static let shutter: [UInt32: String] = [
+        0x0c: "Bulb", 0x10: "30\"", 0x13: "25\"", 0x14: "20\"", 0x15: "20\"", 0x18: "15\"",
+        0x1b: "13\"", 0x1c: "10\"", 0x1d: "10\"", 0x20: "8\"", 0x23: "6\"", 0x24: "6\"",
+        0x25: "5\"", 0x28: "4\"", 0x2b: "3.2\"", 0x2c: "3\"", 0x2d: "2.5\"", 0x30: "2\"",
+        0x33: "1.6\"", 0x34: "1.5\"", 0x35: "1.3\"", 0x38: "1\"", 0x3b: "0.8\"", 0x3c: "0.7\"",
+        0x3d: "0.6\"", 0x40: "0.5\"", 0x43: "0.4\"", 0x44: "0.3\"", 0x45: "0.3\"", 0x48: "1/4",
+        0x4b: "1/5", 0x4c: "1/6", 0x4d: "1/6", 0x50: "1/8", 0x53: "1/10", 0x54: "1/10",
+        0x55: "1/13", 0x58: "1/15", 0x5b: "1/20", 0x5c: "1/20", 0x5d: "1/25", 0x60: "1/30",
+        0x63: "1/40", 0x64: "1/45", 0x65: "1/50", 0x68: "1/60", 0x6b: "1/80", 0x6c: "1/90",
+        0x6d: "1/100", 0x70: "1/125", 0x73: "1/160", 0x74: "1/180", 0x75: "1/200", 0x78: "1/250",
+        0x7b: "1/320", 0x7c: "1/350", 0x7d: "1/400", 0x80: "1/500", 0x83: "1/640", 0x84: "1/750",
+        0x85: "1/800", 0x88: "1/1000", 0x8b: "1/1250", 0x8c: "1/1500", 0x8d: "1/1600",
+        0x90: "1/2000", 0x93: "1/2500", 0x94: "1/3000", 0x95: "1/3200", 0x98: "1/4000",
+        0x9b: "1/5000", 0x9c: "1/6000", 0x9d: "1/6400", 0xa0: "1/8000",
+    ]
+
+    public static let iso: [UInt32: String] = [
+        0x00: "Auto", 0x40: "50", 0x48: "100", 0x4b: "125", 0x4d: "160", 0x50: "200", 0x53: "250",
+        0x55: "320", 0x58: "400", 0x5b: "500", 0x5d: "640", 0x60: "800", 0x63: "1000",
+        0x65: "1250", 0x68: "1600", 0x6b: "2000", 0x6d: "2500", 0x70: "3200", 0x73: "4000",
+        0x75: "5000", 0x78: "6400", 0x7b: "8000", 0x7d: "10000", 0x80: "12800", 0x83: "16000",
+        0x85: "20000", 0x88: "25600", 0x8b: "32000", 0x8d: "40000", 0x90: "51200",
+        0x98: "102400",
+    ]
+
+    public static let whiteBalance: [UInt32: String] = [
+        0: "Auto", 1: "Ánh nắng", 2: "Trời mây", 3: "Đèn sợi đốt", 4: "Đèn huỳnh quang",
+        5: "Flash", 6: "Tuỳ chỉnh", 8: "Bóng râm", 9: "Nhiệt độ màu", 23: "Auto (ưu tiên trắng)",
+    ]
+
+    /// Exposure compensation is a signed byte in 1/8 EV steps (0x03 = +1/3, 0x05 = +2/3, 0x08 = +1).
+    public static func exposureCompensationLabel(_ raw: UInt32) -> String {
+        let v = Int8(bitPattern: UInt8(truncatingIfNeeded: raw))
+        if v == 0 { return "0" }
+        let sign = v > 0 ? "+" : "−"
+        let a = Int(abs(Int(v)))
+        let whole = a / 8
+        let rem = a % 8
+        let frac: String
+        switch rem {
+        case 0: frac = ""
+        case 3: frac = "1/3"
+        case 4: frac = "1/2"
+        case 5: frac = "2/3"
+        default: frac = "\(rem)/8"
+        }
+        if whole == 0 { return sign + frac }
+        return frac.isEmpty ? "\(sign)\(whole)" : "\(sign)\(whole) \(frac)"
+    }
+
+    public static func label(prop: CanonProp, value: UInt32) -> String {
+        switch prop {
+        case .aperture: return aperture[value] ?? String(format: "Av 0x%02X", value)
+        case .shutterSpeed: return shutter[value] ?? String(format: "Tv 0x%02X", value)
+        case .iso: return iso[value].map { $0 == "Auto" ? "ISO Auto" : "ISO \($0)" } ?? String(format: "ISO 0x%02X", value)
+        case .exposureCompensation: return exposureCompensationLabel(value) + " EV"
+        case .whiteBalance: return whiteBalance[value] ?? "WB \(value)"
+        case .colorTemperature: return "\(value)K"
+        default: return String(value)
+        }
+    }
+}
+
+public enum CanonPayload {
+    /// Data phase for SetDevicePropValueEx (0x9110): UInt32 size(=12), UInt32 prop, UInt32 value.
+    public static func setProperty(_ prop: UInt32, value: UInt32) -> Data {
+        var w = ByteWriter()
+        w.u32(12)
+        w.u32(prop)
+        w.u32(value)
+        return w.data
+    }
+}
+
+public enum LiveViewFrame {
+    /// Extracts the JPEG from a GetViewFinderData payload. Canon wraps the JPEG in records
+    /// (UInt32 size, UInt32 type, data; type 1 = image). We look for the record first and
+    /// fall back to scanning for the JPEG SOI/EOI markers.
+    public static func extractJPEG(_ payload: Data) -> Data? {
+        let r = ByteReader(payload)
+        var pos = 0
+        while pos + 8 <= r.data.count {
+            guard let size = r.u32(at: pos), let type = r.u32(at: pos + 4), size >= 8 else { break }
+            let end = pos + Int(size)
+            if end > r.data.count { break }
+            if type == 1, end - pos > 12, r.u8(at: pos + 8) == 0xFF, r.u8(at: pos + 9) == 0xD8 {
+                return r.data.subdata(in: (pos + 8)..<end)
+            }
+            pos = end
+        }
+        return scanForJPEG(r.data)
+    }
+
+    static func scanForJPEG(_ d: Data) -> Data? {
+        guard d.count > 4 else { return nil }
+        var start: Int?
+        for i in 0..<(d.count - 1) where d[i] == 0xFF && d[i + 1] == 0xD8 {
+            start = i
+            break
+        }
+        guard let s = start else { return nil }
+        var i = d.count - 2
+        while i > s {
+            if d[i] == 0xFF && d[i + 1] == 0xD9 { return d.subdata(in: s..<(i + 2)) }
+            i -= 1
+        }
+        return nil
+    }
+}

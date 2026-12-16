@@ -1,0 +1,53 @@
+name: CanonConnect
+options:
+  bundleIdPrefix: com.huynguyen305
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  EOSCore:
+    path: Packages/EOSCore
+targets:
+  CanonConnect:
+    type: application
+    platform: iOS
+    sources:
+      - path: CanonConnect
+    dependencies:
+      - package: EOSCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.huynguyen305.canoncustomconnect
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: CanonConnect/Info.plist
+        CODE_SIGN_STYLE: Automatic
+    info:
+      path: CanonConnect/Info.plist
+      properties:
+        CFBundleDisplayName: Canon Connect
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        NSCameraUsageDescription: "Cần quyền này để điều khiển máy ảnh Canon cắm qua cáp USB-C."
+        NSPhotoLibraryAddUsageDescription: "Lưu ảnh và video chụp từ máy Canon vào thư viện Ảnh."
+        NSPhotoLibraryUsageDescription: "Lưu ảnh và video chụp từ máy Canon vào thư viện Ảnh."
+        NSLocalNetworkUsageDescription: "Kết nối tới máy ảnh Canon qua Wi-Fi trong mạng cục bộ."
+schemes:
+  CanonConnect:
+    build:
+      targets:
+        CanonConnect: all
