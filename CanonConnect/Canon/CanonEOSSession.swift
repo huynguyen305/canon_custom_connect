@@ -69,7 +69,12 @@ final class CanonEOSSession: ObservableObject {
     func pollEvents() async throws {
         let data = try await transport.run(CanonOp.getEvent)
         guard !data.isEmpty else { return }
-        for record in CanonEventParser.parse(data) {
+        let records = CanonEventParser.parse(data)
+        if records.contains(where: { if case .propertyChanged = $0 { return false }; if case .availableListChanged = $0 { return false }; return true }) {
+            DebugLog.events.info("GetEvent \(data.count) bytes: \(DebugLog.bytes(data, limit: 256), privacy: .public)")
+        }
+        for record in records {
+            DebugLog.events.info("\(String(describing: record), privacy: .public)")
             handle(record)
         }
     }

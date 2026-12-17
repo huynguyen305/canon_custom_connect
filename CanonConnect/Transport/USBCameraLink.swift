@@ -35,12 +35,17 @@ final class USBPTPTransport: PTPTransport {
         return try await withCheckedThrowingContinuation { cont in
             cam.requestSendPTPCommand(command, outData: sending) { data, responseData, error in
                 if let error = error {
+                    DebugLog.ptp.error("op \(DebugLog.hex(op.code), privacy: .public) params \(op.params.map { DebugLog.hex($0) }.joined(separator: ","), privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
                     cont.resume(throwing: error)
                     return
                 }
                 guard let response = PTPContainer.parseResponse(responseData) else {
+                    DebugLog.ptp.error("op \(DebugLog.hex(op.code), privacy: .public) bad response: \(DebugLog.bytes(responseData), privacy: .public)")
                     cont.resume(throwing: TransportError.badResponse)
                     return
+                }
+                if !DebugLog.isNoisy(op.code) || !response.isOK {
+                    DebugLog.ptp.info("op \(DebugLog.hex(op.code), privacy: .public) params \(op.params.map { DebugLog.hex($0) }.joined(separator: ","), privacy: .public) -> \(DebugLog.hex(response.code), privacy: .public), \(data.count) bytes")
                 }
                 cont.resume(returning: (response, PTPContainer.stripDataHeader(data, expectedCode: op.code)))
             }
