@@ -94,6 +94,9 @@ public enum CanonProp: UInt32, CaseIterable {
     case imageFormat = 0xD120
     case availableShots = 0xD11B
     case batteryPower = 0xD111
+    /// Mode dial position on newer bodies (libgphoto2 "AutoExposureModeDial"). Assumed to use
+    /// the same numbering as 0xD105.
+    case autoExposureModeDial = 0xD138
     case evfOutputDevice = 0xD1B0
     case evfMode = 0xD1B1
 }

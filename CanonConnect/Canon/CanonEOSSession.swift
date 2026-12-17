@@ -16,6 +16,8 @@ final class CanonEOSSession: ObservableObject {
     @Published private(set) var isLiveViewOn = false
     @Published private(set) var lastError: String?
     @Published private(set) var destination: CanonCaptureDestination = .card
+    /// Camera battery in percent, from ImageCaptureCore (USB) or Canon's BatteryPower property.
+    @Published var batteryPercent: Int?
 
     /// Called for every new file the camera reports (shot on card, or waiting for the phone).
     var onNewObject: ((CanonObjectRef) -> Void)?
@@ -84,6 +86,12 @@ final class CanonEOSSession: ObservableObject {
         case let .propertyChanged(prop, value):
             if let p = CanonProp(rawValue: prop) {
                 values[p] = value
+                if p == .batteryPower {
+                    DebugLog.events.info("BatteryPower raw=\(value, privacy: .public)")
+                    if batteryPercent == nil || transport.kind == .wifi {
+                        batteryPercent = CanonValues.batteryPercent(fromCanon: value)
+                    }
+                }
                 if p == .captureDestination, let d = CanonCaptureDestination(rawValue: value) {
                     destination = d
                 }
@@ -133,22 +141,32 @@ final class CanonEOSSession: ObservableObject {
         }
     }
 
-    func autofocus() async {
+    /// Half press with AF. Returns true when the camera accepted the half press.
+    /// Canon answers a failed AF with a non-OK response code on some bodies; this is logged
+    /// so the exact codes can be confirmed on the RP.
+    @discardableResult
+    func autofocus() async -> Bool {
         do {
-            try await transport.run(CanonOp.remoteReleaseOn, [CanonRelease.halfPress, CanonRelease.withAF])
-            try await transport.run(CanonOp.remoteReleaseOff, [CanonRelease.halfPress])
+            let (resp, _) = try await transport.execute(
+                PTPOperation(CanonOp.remoteReleaseOn, [CanonRelease.halfPress, CanonRelease.withAF]), sending: nil)
+            DebugLog.ptp.info("AF half press -> \(DebugLog.hex(resp.code), privacy: .public)")
+            // Give the lens time to settle before releasing the half press.
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            _ = try? await transport.run(CanonOp.remoteReleaseOff, [CanonRelease.halfPress])
+            return resp.isOK
         } catch {
             lastError = error.localizedDescription
+            return false
         }
     }
 
-    /// EXPERIMENTAL: moves the AF point to a tapped spot (0...1 in both axes) then focuses.
-    /// TouchAfPosition parameters are a guess (sensor-relative coordinates scaled to 0...8191).
-    func focus(at point: CGPoint) async {
-        let x = UInt32(max(0, min(1, point.x)) * 8191)
-        let y = UInt32(max(0, min(1, point.y)) * 8191)
-        _ = try? await transport.run(CanonOp.touchAfPosition, [x, y])
-        await autofocus()
+    /// Moves the AF point to a tapped spot (0...1 in both axes, origin top-left), then focuses.
+    func focus(at point: CGPoint) async -> Bool {
+        let (x, y) = TouchAF.cameraPoint(normalizedX: Double(point.x), y: Double(point.y))
+        if let result = try? await transport.execute(PTPOperation(CanonOp.touchAfPosition, [x, y]), sending: nil) {
+            DebugLog.ptp.info("TouchAF \(x, privacy: .public),\(y, privacy: .public) -> \(DebugLog.hex(result.response.code), privacy: .public)")
+        }
+        return await autofocus()
     }
 
     // MARK: Live view

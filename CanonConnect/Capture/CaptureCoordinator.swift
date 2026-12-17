@@ -74,18 +74,21 @@ final class CaptureCoordinator: ObservableObject {
             let secs = Date().timeIntervalSince(started)
             lastMessage = String(format: "%@ về sau %.1f giây (%.1f MB)", name, secs, Double(data.count) / 1_048_576)
 
-            if saveToPhotos {
+            let plan = SavePlan.make(kind: ref.kind, mode: looks.saveMode,
+                                     styleActive: !looks.selection.isNeutral, saveToPhotos: saveToPhotos)
+            if plan.saveOriginalToPhotos {
                 try await PhotoSaver.savePhoto(data: data, uti: PhotoSaver.uti(forFileName: name))
             }
-            if ref.kind == .jpeg, looks.saveStyledCopy, !looks.selection.isNeutral {
-                try await saveStyledCopy(of: data, baseName: (name as NSString).deletingPathExtension)
+            if plan.makeStyledCopy {
+                try await saveStyledCopy(of: data, baseName: (name as NSString).deletingPathExtension,
+                                         toPhotos: plan.saveStyledToPhotos)
             }
         } catch {
             lastMessage = "Không tải được \(ref.name): \(error.localizedDescription)"
         }
     }
 
-    private func saveStyledCopy(of jpeg: Data, baseName: String) async throws {
+    private func saveStyledCopy(of jpeg: Data, baseName: String, toPhotos: Bool) async throws {
         guard let input = CIImage(data: jpeg, options: [.applyOrientationProperty: true]) else { return }
         let styled = looks.apply(input)
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -95,15 +98,27 @@ final class CaptureCoordinator: ObservableObject {
         let url = Self.folder.appendingPathComponent("\(baseName)_style.jpg")
         try out.write(to: url, options: .atomic)
         items.insert(CapturedItem(id: url.path, url: url, kind: .jpeg, date: Date()), at: 0)
-        if saveToPhotos {
+        if toPhotos {
             try await PhotoSaver.savePhoto(data: out, uti: PhotoSaver.uti(forFileName: url.lastPathComponent))
         }
     }
 
-    /// Adds a file downloaded from the card browser to the in-app library.
-    func importDownloaded(url: URL) {
+    /// Adds a file downloaded from the card browser to the in-app library and, when
+    /// "Lưu vào Ảnh" is on, to Photos. Card imports keep the original (no style applied).
+    func importDownloaded(url: URL) async {
         let kind = CapturedFileKind.classify(name: url.lastPathComponent, format: nil)
         items.insert(CapturedItem(id: url.path, url: url, kind: kind, date: Date()), at: 0)
+        guard saveToPhotos, kind != .other else { return }
+        do {
+            if kind == .video {
+                try await PhotoSaver.saveVideo(at: url)
+            } else {
+                let data = try Data(contentsOf: url)
+                try await PhotoSaver.savePhoto(data: data, uti: PhotoSaver.uti(forFileName: url.lastPathComponent))
+            }
+        } catch {
+            lastMessage = "Không lưu được \(url.lastPathComponent) vào Ảnh: \(error.localizedDescription)"
+        }
     }
 
     func reloadFromDisk() {

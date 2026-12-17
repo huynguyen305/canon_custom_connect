@@ -8,42 +8,64 @@ import UniformTypeIdentifiers
 struct StylesView: View {
     @EnvironmentObject var looks: LookStore
     @EnvironmentObject var captures: CaptureCoordinator
+    @StateObject private var thumbs = StyleThumbnails()
     @State private var family: String = ""
     @State private var importing = false
     @State private var importError: String?
+    @State private var previewOnMine = false
+
+    private let columns = [GridItem(.adaptive(minimum: 104), spacing: 8)]
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 8) {
-                StylePreview(selection: looks.selection, sourceURL: latestPhotoURL)
-                    .frame(height: 220)
-                Text(looks.selection.name).font(.headline)
-                Toggle("Tự lưu thêm bản đã áp style sau khi chụp", isOn: $looks.saveStyledCopy)
-                    .font(.footnote).padding(.horizontal)
-
-                ScrollView(.horizontal, showsIndicators: false) {
+            ScrollView {
+                VStack(spacing: 10) {
+                    StylePreview(selection: looks.selection, sourceURL: previewOnMine ? latestPhotoURL : nil)
+                        .frame(height: 220)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
                     HStack {
-                        familyChip("Của tôi (.cube)")
-                        ForEach(looks.families, id: \.self) { familyChip($0) }
+                        Text(looks.selection.name).font(.headline)
+                        Spacer()
+                        Picker("Ảnh thử", selection: $previewOnMine) {
+                            Text("Ảnh mẫu").tag(false)
+                            Text("Ảnh của tôi").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 190)
+                        .disabled(latestPhotoURL == nil)
                     }
-                    .padding(.horizontal)
-                }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Sau khi chụp, lưu vào Ảnh:").font(.footnote)
+                        Picker("Lưu", selection: $looks.saveMode) {
+                            ForEach(StyleSaveMode.allCases) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        Text(saveModeHint).font(.caption2).foregroundStyle(.secondary)
+                    }
 
-                List {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack {
+                            familyChip("Của tôi (.cube)")
+                            ForEach(looks.families, id: \.self) { familyChip($0) }
+                        }
+                    }
+
                     if family == "Của tôi (.cube)" {
-                        ForEach(looks.imported) { lut in
-                            row(name: lut.name, selection: .imported(lut))
+                        LazyVGrid(columns: columns, spacing: 10) {
+                            ForEach(looks.imported) { lut in
+                                tile(name: lut.name, image: nil, selection: .imported(lut))
+                            }
                         }
                         Button("Nhập file .cube…") { importing = true }
                         if let importError { Text(importError).font(.caption).foregroundStyle(.orange) }
                     } else {
-                        row(name: LookRecipe.neutral.name, selection: .builtIn(.neutral))
-                        ForEach(looks.looks(in: family)) { look in
-                            row(name: look.name, selection: .builtIn(look))
+                        LazyVGrid(columns: columns, spacing: 10) {
+                            tile(look: .neutral)
+                            ForEach(looks.looks(in: family)) { tile(look: $0) }
                         }
                     }
                 }
-                .listStyle(.plain)
+                .padding(.horizontal)
             }
             .navigationTitle("Style màu (\(looks.builtIn.count))")
             .onAppear { if family.isEmpty { family = looks.families.first ?? "" } }
@@ -55,6 +77,14 @@ struct StylesView: View {
                     importError = "Không đọc được file: \(error.localizedDescription)"
                 }
             }
+        }
+    }
+
+    private var saveModeHint: String {
+        switch looks.saveMode {
+        case .originalOnly: return "Không tạo bản style. Style chỉ dùng để xem trước trên live view."
+        case .originalAndStyled: return "Lưu ảnh gốc từ máy và thêm một bản JPEG đã áp style."
+        case .styledOnly: return "Chỉ bản JPEG đã áp style vào Ảnh. JPEG gốc và RAW vẫn giữ trong tab Ảnh của app."
         }
     }
 
@@ -70,20 +100,37 @@ struct StylesView: View {
             .clipShape(Capsule())
     }
 
-    private func row(name: String, selection: LookStore.Selection) -> some View {
-        Button {
+    private func tile(look: LookRecipe) -> some View {
+        tile(name: look.name, image: thumbs.images[look.id], selection: .builtIn(look))
+            .onAppear { thumbs.request(look) }
+    }
+
+    private func tile(name: String, image: CGImage?, selection: LookStore.Selection) -> some View {
+        let isOn = looks.selection == selection
+        return Button {
             looks.selection = selection
         } label: {
-            HStack {
-                Text(name)
-                Spacer()
-                if looks.selection == selection { Image(systemName: "checkmark") }
+            VStack(spacing: 4) {
+                ZStack {
+                    Rectangle().fill(Color.white.opacity(0.06))
+                    if let image {
+                        Image(decorative: image, scale: 1).resizable().scaledToFill()
+                    } else {
+                        Image(systemName: "camera.filters").foregroundStyle(.secondary)
+                    }
+                }
+                .frame(height: 70)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(isOn ? Color.accentColor : .clear, lineWidth: 3))
+                Text(name).font(.caption2).lineLimit(2).multilineTextAlignment(.center)
+                    .foregroundStyle(isOn ? Color.accentColor : .primary)
             }
         }
+        .buttonStyle(.plain)
     }
 }
 
-/// Renders the selected look on the latest JPEG, or on a built-in test chart when there is none.
+/// Renders the selected look on the latest JPEG, or on the generated sample scene.
 struct StylePreview: View {
     @EnvironmentObject var looks: LookStore
     let selection: LookStore.Selection
@@ -106,6 +153,8 @@ struct StylePreview: View {
         if let sourceURL, let src = CIImage(contentsOf: sourceURL, options: [.applyOrientationProperty: true]) {
             let s = 600 / max(src.extent.width, src.extent.height)
             base = src.transformed(by: CGAffineTransform(scaleX: s, y: s))
+        } else if let scene = SampleScene.make(width: 600, height: 400) {
+            base = CIImage(cgImage: scene)
         } else {
             base = Self.testChart()
         }

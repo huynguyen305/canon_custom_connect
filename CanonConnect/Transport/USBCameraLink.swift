@@ -16,6 +16,11 @@ final class USBPTPTransport: PTPTransport {
 
     var displayName: String { camera.name ?? "Canon EOS" }
 
+    /// Battery level reported by ImageCaptureCore (0...100), when the camera provides one.
+    var batteryLevel: Int? {
+        camera.batteryLevelAvailable ? Int(camera.batteryLevel) : nil
+    }
+
     func execute(_ op: PTPOperation, sending: Data?) async throws -> (response: PTPResponse, data: Data) {
         await lock.lock()
         do {

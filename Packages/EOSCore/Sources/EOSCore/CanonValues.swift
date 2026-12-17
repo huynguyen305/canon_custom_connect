@@ -46,6 +46,37 @@ public enum CanonValues {
         5: "Flash", 6: "Tuỳ chỉnh", 8: "Bóng râm", 9: "Nhiệt độ màu", 23: "Auto (ưu tiên trắng)",
     ]
 
+    /// Shooting mode (0xD105 / 0xD138). Numbering after libgphoto2; only the common
+    /// modes are listed. Unknown values are shown raw so they can be calibrated from logs.
+    public static let shootingMode: [UInt32: String] = [
+        0: "P", 1: "Tv", 2: "Av", 3: "M", 4: "B", 5: "A-DEP", 6: "DEP", 7: "C", 9: "A+",
+    ]
+
+    /// AF operation (0xD108).
+    public static let focusMode: [UInt32: String] = [
+        0: "ONE SHOT", 1: "SERVO", 2: "AI FOCUS", 3: "MF",
+    ]
+
+    /// Metering (0xD107).
+    public static let metering: [UInt32: String] = [
+        1: "Điểm", 3: "Đánh giá", 4: "Một phần", 5: "Trung tâm",
+    ]
+
+    /// Best-effort battery percentage from Canon's BatteryPower (0xD111).
+    /// The encoding is not documented: values 0...100 are taken as a percentage,
+    /// small level codes are mapped to rough steps. Returns nil when unsure.
+    public static func batteryPercent(fromCanon raw: UInt32) -> Int? {
+        switch raw {
+        case 0...4:
+            // Seen in libgphoto2 as coarse levels on older bodies (assumption).
+            return [10, 25, 50, 75, 100][Int(raw)]
+        case 5...100:
+            return Int(raw)
+        default:
+            return nil
+        }
+    }
+
     /// Exposure compensation is a signed byte in 1/8 EV steps (0x03 = +1/3, 0x05 = +2/3, 0x08 = +1).
     public static func exposureCompensationLabel(_ raw: UInt32) -> String {
         let v = Int8(bitPattern: UInt8(truncatingIfNeeded: raw))
@@ -74,6 +105,10 @@ public enum CanonValues {
         case .exposureCompensation: return exposureCompensationLabel(value) + " EV"
         case .whiteBalance: return whiteBalance[value] ?? "WB \(value)"
         case .colorTemperature: return "\(value)K"
+        case .autoExposureMode, .autoExposureModeDial: return shootingMode[value] ?? "Mode \(value)"
+        case .focusMode: return focusMode[value] ?? "AF \(value)"
+        case .meteringMode: return metering[value] ?? "Đo \(value)"
+        case .availableShots: return "[\(value)]"
         default: return String(value)
         }
     }

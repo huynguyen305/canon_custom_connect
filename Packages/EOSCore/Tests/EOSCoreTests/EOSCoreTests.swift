@@ -196,4 +196,51 @@ final class LookTests: XCTestCase {
         XCTAssertEqual(Array(lut.rgba[4..<8]), [1, 0, 0, 1])
         XCTAssertThrowsError(try CubeLUTParser.parse("LUT_3D_SIZE 2\n0 0 0"))
     }
+
+    func testSavePlan() {
+        let styledOnly = SavePlan.make(kind: .jpeg, mode: .styledOnly, styleActive: true, saveToPhotos: true)
+        XCTAssertEqual(styledOnly, SavePlan(saveOriginalToPhotos: false, makeStyledCopy: true, saveStyledToPhotos: true))
+        let rawStyledOnly = SavePlan.make(kind: .raw, mode: .styledOnly, styleActive: true, saveToPhotos: true)
+        XCTAssertFalse(rawStyledOnly.saveOriginalToPhotos)
+        XCTAssertFalse(rawStyledOnly.makeStyledCopy)
+        let neutral = SavePlan.make(kind: .jpeg, mode: .styledOnly, styleActive: false, saveToPhotos: true)
+        XCTAssertTrue(neutral.saveOriginalToPhotos)
+        XCTAssertFalse(neutral.makeStyledCopy)
+        let both = SavePlan.make(kind: .jpeg, mode: .originalAndStyled, styleActive: true, saveToPhotos: false)
+        XCTAssertEqual(both, SavePlan(saveOriginalToPhotos: false, makeStyledCopy: true, saveStyledToPhotos: false))
+        let original = SavePlan.make(kind: .jpeg, mode: .originalOnly, styleActive: true, saveToPhotos: true)
+        XCTAssertFalse(original.makeStyledCopy)
+    }
+
+    func testDayGrouping() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh")!
+        let d1 = Date(timeIntervalSince1970: 1_765_900_000)
+        let d2 = d1.addingTimeInterval(3600)
+        let d3 = d1.addingTimeInterval(-86_400 * 2)
+        let items: [(String, Date?)] = [("a", d1), ("b", d3), ("c", d2), ("d", nil)]
+        let groups = DayGrouping.group(items, calendar: cal) { $0.1 }
+        XCTAssertEqual(groups.count, 3)
+        XCTAssertEqual(groups[0].items.map { $0.0 }, ["c", "a"])
+        XCTAssertEqual(groups[1].items.map { $0.0 }, ["b"])
+        XCTAssertNil(groups[2].day)
+    }
+
+    func testSubnetProbe() {
+        let c = SubnetProbe.candidates(forLocalIPv4: "192.168.1.5")
+        XCTAssertEqual(c.count, 253)
+        XCTAssertEqual(c.first, "192.168.1.1")
+        XCTAssertFalse(c.contains("192.168.1.5"))
+        XCTAssertTrue(SubnetProbe.candidates(forLocalIPv4: "nope").isEmpty)
+    }
+
+    func testNewLabels() {
+        XCTAssertEqual(CanonValues.label(prop: .autoExposureMode, value: 2), "Av")
+        XCTAssertEqual(CanonValues.label(prop: .focusMode, value: 1), "SERVO")
+        XCTAssertEqual(CanonValues.label(prop: .availableShots, value: 512), "[512]")
+        XCTAssertEqual(CanonValues.batteryPercent(fromCanon: 80), 80)
+        XCTAssertNil(CanonValues.batteryPercent(fromCanon: 0xFFFF))
+        let p = TouchAF.cameraPoint(normalizedX: 0.5, y: 0.5)
+        XCTAssertEqual(p.0, 4096)
+    }
 }

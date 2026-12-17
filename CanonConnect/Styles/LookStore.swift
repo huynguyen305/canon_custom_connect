@@ -43,7 +43,11 @@ final class LookStore: ObservableObject {
     let builtIn: [LookRecipe] = LookLibrary.all()
     @Published private(set) var imported: [ImportedLUT] = []
     @Published var selection: Selection = .builtIn(.neutral)
-    @Published var saveStyledCopy = true
+    /// What to keep after a shot when a style is selected. Persisted.
+    @Published var saveMode: StyleSaveMode = StyleSaveMode(rawValue: UserDefaults.standard.string(forKey: "style.saveMode") ?? "")
+        ?? .originalAndStyled {
+        didSet { UserDefaults.standard.set(saveMode.rawValue, forKey: "style.saveMode") }
+    }
 
     private var cache: [String: Data] = [:]
     private static let dimension = 25
