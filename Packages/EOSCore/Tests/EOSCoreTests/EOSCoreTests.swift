@@ -125,26 +125,6 @@ final class LiveViewTests: XCTestCase {
     }
 }
 
-final class PTPIPTests: XCTestCase {
-    func testOperationRequestAndResponse() {
-        let req = PTPIP.operationRequest(PTPOperation(0x1002, [1]), transactionID: 0, sendsData: false)
-        XCTAssertEqual([UInt8](req), [22, 0, 0, 0, 6, 0, 0, 0, 1, 0, 0, 0, 0x02, 0x10, 0, 0, 0, 0, 1, 0, 0, 0])
-        var w = ByteWriter()
-        w.u32(14); w.u32(7); w.u16(0x2001); w.u32(5)
-        w.u32(8); w.u32(8) // partial second packet header only (event, empty body)
-        let (packets, consumed) = PTPIP.parsePackets(w.data + Data([1, 2]))
-        XCTAssertEqual(packets.count, 2)
-        XCTAssertEqual(consumed, 22)
-        XCTAssertEqual(PTPIP.parseOperationResponse(packets[0].body), PTPResponse(code: 0x2001, transactionID: 5))
-    }
-
-    func testInitCommandRequestLength() {
-        let d = PTPIP.initCommandRequest(guid: [UInt8](repeating: 0xAB, count: 16), name: "iPhone")
-        // 8 header + 16 guid + (6+1)*2 name + 4 version
-        XCTAssertEqual(d.count, 8 + 16 + 14 + 4)
-        XCTAssertEqual(ByteReader(d).u32(at: 0), UInt32(d.count))
-    }
-}
 
 final class LookTests: XCTestCase {
     func testLibraryHasMoreThan500UniqueLooks() {
@@ -226,13 +206,6 @@ final class LookTests: XCTestCase {
         XCTAssertNil(groups[2].day)
     }
 
-    func testSubnetProbe() {
-        let c = SubnetProbe.candidates(forLocalIPv4: "192.168.1.5")
-        XCTAssertEqual(c.count, 253)
-        XCTAssertEqual(c.first, "192.168.1.1")
-        XCTAssertFalse(c.contains("192.168.1.5"))
-        XCTAssertTrue(SubnetProbe.candidates(forLocalIPv4: "nope").isEmpty)
-    }
 
     func testNewLabels() {
         XCTAssertEqual(CanonValues.label(prop: .autoExposureMode, value: 2), "Av")
@@ -242,5 +215,45 @@ final class LookTests: XCTestCase {
         XCTAssertNil(CanonValues.batteryPercent(fromCanon: 0xFFFF))
         let p = TouchAF.cameraPoint(normalizedX: 0.5, y: 0.5)
         XCTAssertEqual(p.0, 4096)
+    }
+}
+
+final class V03Tests: XCTestCase {
+    func testChunks() {
+        var w = ByteWriter()
+        w.u32(12); w.u32(1); w.u32(0xAABBCCDD)
+        w.u32(10); w.u32(7); w.u8(1); w.u8(2)
+        let c = LiveViewFrame.chunks(w.data)
+        XCTAssertEqual(c.count, 2)
+        XCTAssertEqual(c[0].type, 1)
+        XCTAssertEqual(c[0].data.count, 4)
+        XCTAssertEqual(c[1].type, 7)
+        XCTAssertEqual(c[1].data, Data([1, 2]))
+        XCTAssertTrue(LiveViewFrame.chunks(Data([1, 2, 3])).isEmpty)
+    }
+
+    func testLevelMath() {
+        let upright = LevelMath.angles(gx: 0, gy: -1, gz: 0, orientation: .portrait)
+        XCTAssertEqual(upright.roll, 0, accuracy: 0.001)
+        XCTAssertEqual(upright.pitch, 0, accuracy: 0.001)
+        // Landscape left: screen up is device -x, so gravity points along +x.
+        let land = LevelMath.angles(gx: 1, gy: 0, gz: 0, orientation: .landscapeLeft)
+        XCTAssertEqual(land.roll, 0, accuracy: 0.001)
+        let landR = LevelMath.angles(gx: -1, gy: 0, gz: 0, orientation: .landscapeRight)
+        XCTAssertEqual(landR.roll, 0, accuracy: 0.001)
+        // Tilted: right side lower gives positive roll.
+        let s = sin(10 * Double.pi / 180), c = cos(10 * Double.pi / 180)
+        let tilted = LevelMath.angles(gx: s, gy: -c, gz: 0, orientation: .portrait)
+        XCTAssertEqual(tilted.roll, 10, accuracy: 0.001)
+        // Back of phone pointing at the ground.
+        XCTAssertEqual(LevelMath.angles(gx: 0, gy: 0, gz: -1, orientation: .portrait).pitch, -90, accuracy: 0.001)
+        XCTAssertTrue(LevelMath.isLevel(0.6))
+        XCTAssertFalse(LevelMath.isLevel(2))
+    }
+
+    func testDriveAndStyleLabels() {
+        XCTAssertEqual(CanonValues.label(prop: .driveMode, value: 0x04), "Liên tiếp H")
+        XCTAssertEqual(CanonValues.label(prop: .pictureStyle, value: 0x81), "Chuẩn")
+        XCTAssertEqual(CanonValues.label(prop: .pictureStyle, value: 0x99), "Style 0x99")
     }
 }

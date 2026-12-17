@@ -1,6 +1,7 @@
 import Foundation
 import CoreGraphics
 import ImageIO
+import QuartzCore
 import EOSCore
 
 /// Canon EOS remote-control session on top of any PTP transport.
@@ -18,6 +19,11 @@ final class CanonEOSSession: ObservableObject {
     @Published private(set) var destination: CanonCaptureDestination = .card
     /// Camera battery in percent, from ImageCaptureCore (USB) or Canon's BatteryPower property.
     @Published var batteryPercent: Int?
+    /// Live view frame size and frames per second, measured on the phone.
+    @Published private(set) var liveSize: CGSize = .zero
+    @Published private(set) var liveFPS: Double = 0
+    /// Live view magnification sent to the camera (1, 5 or 10).
+    @Published private(set) var zoom: UInt32 = 1
 
     /// Called for every new file the camera reports (shot on card, or waiting for the phone).
     var onNewObject: ((CanonObjectRef) -> Void)?
@@ -27,6 +33,9 @@ final class CanonEOSSession: ObservableObject {
     private var eventTask: Task<Void, Never>?
     private var liveTask: Task<Void, Never>?
     private var keepAliveTask: Task<Void, Never>?
+    private var levelRequested = false
+    private var lastChunkLog: [UInt32: (Date, Data)] = [:]
+    private var frameTimes: [CFTimeInterval] = []
 
     init(transport: PTPTransport) {
         self.transport = transport
@@ -73,10 +82,10 @@ final class CanonEOSSession: ObservableObject {
         guard !data.isEmpty else { return }
         let records = CanonEventParser.parse(data)
         if records.contains(where: { if case .propertyChanged = $0 { return false }; if case .availableListChanged = $0 { return false }; return true }) {
-            DebugLog.events.info("GetEvent \(data.count) bytes: \(DebugLog.bytes(data, limit: 256), privacy: .public)")
+            DebugLog.note("GetEvent \(data.count) bytes: \(DebugLog.bytes(data, limit: 256))")
         }
         for record in records {
-            DebugLog.events.info("\(String(describing: record), privacy: .public)")
+            DebugLog.note("\(String(describing: record))")
             handle(record)
         }
     }
@@ -87,8 +96,8 @@ final class CanonEOSSession: ObservableObject {
             if let p = CanonProp(rawValue: prop) {
                 values[p] = value
                 if p == .batteryPower {
-                    DebugLog.events.info("BatteryPower raw=\(value, privacy: .public)")
-                    if batteryPercent == nil || transport.kind == .wifi {
+                    DebugLog.note("BatteryPower raw=\(value)")
+                    if batteryPercent == nil {
                         batteryPercent = CanonValues.batteryPercent(fromCanon: value)
                     }
                 }
@@ -149,7 +158,7 @@ final class CanonEOSSession: ObservableObject {
         do {
             let (resp, _) = try await transport.execute(
                 PTPOperation(CanonOp.remoteReleaseOn, [CanonRelease.halfPress, CanonRelease.withAF]), sending: nil)
-            DebugLog.ptp.info("AF half press -> \(DebugLog.hex(resp.code), privacy: .public)")
+            DebugLog.note("AF half press -> \(DebugLog.hex(resp.code))")
             // Give the lens time to settle before releasing the half press.
             try? await Task.sleep(nanoseconds: 350_000_000)
             _ = try? await transport.run(CanonOp.remoteReleaseOff, [CanonRelease.halfPress])
@@ -164,7 +173,7 @@ final class CanonEOSSession: ObservableObject {
     func focus(at point: CGPoint) async -> Bool {
         let (x, y) = TouchAF.cameraPoint(normalizedX: Double(point.x), y: Double(point.y))
         if let result = try? await transport.execute(PTPOperation(CanonOp.touchAfPosition, [x, y]), sending: nil) {
-            DebugLog.ptp.info("TouchAF \(x, privacy: .public),\(y, privacy: .public) -> \(DebugLog.hex(result.response.code), privacy: .public)")
+            DebugLog.note("TouchAF \(x),\(y) -> \(DebugLog.hex(result.response.code))")
         }
         return await autofocus()
     }
@@ -183,8 +192,10 @@ final class CanonEOSSession: ObservableObject {
                 do {
                     let (resp, data) = try await self.transport.execute(
                         PTPOperation(CanonOp.getViewFinderData, [0x0020_0000]), sending: nil)
+                    if resp.isOK { self.logExtraChunks(data) }
                     if resp.isOK, let jpeg = LiveViewFrame.extractJPEG(data), let image = Self.decode(jpeg) {
                         misses = 0
+                        self.noteFrame(image)
                         self.onLiveFrame?(image)
                     } else {
                         misses += 1
@@ -202,10 +213,58 @@ final class CanonEOSSession: ObservableObject {
         }
     }
 
+    private func noteFrame(_ image: CGImage) {
+        let size = CGSize(width: image.width, height: image.height)
+        if size != liveSize {
+            liveSize = size
+            DebugLog.note("Live view frame \(image.width)x\(image.height)")
+        }
+        let now = CACurrentMediaTime()
+        frameTimes.append(now)
+        frameTimes.removeAll { now - $0 > 2 }
+        if frameTimes.count > 1, let first = frameTimes.first {
+            liveFPS = Double(frameTimes.count - 1) / max(now - first, 0.001)
+        }
+    }
+
+    /// Logs live view records other than the JPEG: once per type, then whenever the bytes change
+    /// (at most once a second), so their meaning can be worked out from a shared log.
+    private func logExtraChunks(_ payload: Data) {
+        for chunk in LiveViewFrame.chunks(payload) where chunk.type != 1 {
+            let now = Date()
+            if let last = lastChunkLog[chunk.type] {
+                guard last.1 != chunk.data, now.timeIntervalSince(last.0) >= 1 else { continue }
+            }
+            lastChunkLog[chunk.type] = (now, chunk.data)
+            DebugLog.note("EVF chunk type \(chunk.type) (\(chunk.data.count) bytes, level \(levelRequested ? "on" : "off")): \(DebugLog.bytes(chunk.data, limit: 48))")
+        }
+    }
+
+    /// Asks the camera for its electronic level data. The data format is not documented, so for
+    /// now this only makes the camera send it; the app logs whatever new records appear.
+    func requestLevel(_ on: Bool) async {
+        guard on != levelRequested else { return }
+        levelRequested = on
+        if let r = try? await transport.execute(PTPOperation(CanonOp.setRequestRollingPitchingLevel, [on ? 1 : 0]), sending: nil) {
+            DebugLog.note("RequestRollingPitchingLevel \(on ? 1 : 0) -> \(DebugLog.hex(r.response.code))")
+        }
+    }
+
+    /// Live view magnification for manual focus checks: 1x, 5x, 10x.
+    func cycleZoom() async {
+        let next: UInt32 = zoom == 1 ? 5 : (zoom == 5 ? 10 : 1)
+        if let r = try? await transport.execute(PTPOperation(CanonOp.zoom, [next]), sending: nil) {
+            DebugLog.note("Zoom \(next) -> \(DebugLog.hex(r.response.code))")
+            if r.response.isOK { zoom = next }
+        }
+    }
+
     func stopLiveView() async {
         liveTask?.cancel()
         liveTask = nil
         isLiveViewOn = false
+        liveFPS = 0
+        zoom = 1
         await set(.evfOutputDevice, CanonEVFOutput.camera.rawValue)
         _ = try? await transport.run(CanonOp.terminateViewfinder)
     }

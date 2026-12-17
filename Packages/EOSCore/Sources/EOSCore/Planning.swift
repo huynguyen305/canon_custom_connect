@@ -75,18 +75,6 @@ public enum DayGrouping {
     }
 }
 
-/// Hosts to try on the phone's Wi-Fi subnet when looking for a camera on TCP 15740.
-public enum SubnetProbe {
-    /// For "192.168.1.5" returns 192.168.1.1, .2, .3 ... .254 without .5 itself.
-    /// Low addresses come first because a camera acting as access point usually takes one.
-    public static func candidates(forLocalIPv4 ip: String) -> [String] {
-        let parts = ip.split(separator: ".").compactMap { Int($0) }
-        guard parts.count == 4, parts.allSatisfy({ (0...255).contains($0) }) else { return [] }
-        let prefix = "\(parts[0]).\(parts[1]).\(parts[2])."
-        return (1...254).filter { $0 != parts[3] }.map { prefix + String($0) }
-    }
-}
-
 /// Maps a tap on the on-screen image (0...1, origin top-left) to Canon's TouchAfPosition
 /// coordinates. The 0...8191 range on both axes is what the first version used and what
 /// worked on Huy's EOS RP; it is still logged on device in case it needs correcting.
@@ -96,5 +84,34 @@ public enum TouchAF {
         let cx = max(0, min(1, x)) * (width - 1)
         let cy = max(0, min(1, y)) * (height - 1)
         return (UInt32(cx.rounded()), UInt32(cy.rounded()))
+    }
+}
+
+
+/// Turns a gravity vector (device axes, in g, as CoreMotion reports it) into roll and pitch in
+/// degrees for the way the screen is held. Roll is the tilt of the horizon (positive when the
+/// right side is lower), pitch is how far the back of the phone points up (+) or down (−).
+public enum LevelMath {
+    public enum Orientation { case portrait, landscapeLeft, landscapeRight, portraitUpsideDown }
+
+    public static func angles(gx: Double, gy: Double, gz: Double, orientation: Orientation) -> (roll: Double, pitch: Double) {
+        // Screen "up" and "right" expressed in device axes (x right, y up in portrait, z out of screen).
+        let up: (Double, Double), right: (Double, Double)
+        switch orientation {
+        case .portrait: up = (0, 1); right = (1, 0)
+        case .portraitUpsideDown: up = (0, -1); right = (-1, 0)
+        case .landscapeLeft: up = (-1, 0); right = (0, 1)
+        case .landscapeRight: up = (1, 0); right = (0, -1)
+        }
+        let gUp = gx * up.0 + gy * up.1
+        let gRight = gx * right.0 + gy * right.1
+        let roll = atan2(gRight, -gUp) * 180 / .pi
+        let pitch = asin(max(-1, min(1, gz))) * 180 / .pi
+        return (roll, pitch)
+    }
+
+    /// Canon shows the level green within about 1 degree.
+    public static func isLevel(_ degrees: Double, tolerance: Double = 1) -> Bool {
+        abs(degrees) <= tolerance
     }
 }

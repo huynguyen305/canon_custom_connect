@@ -27,9 +27,9 @@ Cách này không tốn tiền. App ký bằng Apple ID miễn phí chỉ dùng 
 1. Trên máy ảnh: Menu > Cài đặt chụp > **Nhả màn trập không cần thẻ: Bật** (nếu muốn chụp không thẻ). Tắt Wi-Fi của máy ảnh khi dùng cáp.
 2. Cắm cáp USB-C từ máy ảnh vào iPhone, bật máy ảnh.
 3. Mở app, vào tab **Kết nối**, bấm **Kết nối qua cáp USB-C**, cho phép quyền truy cập máy ảnh và Ảnh khi iOS hỏi.
-4. Sang tab **Chụp**, bật live view, chọn nơi lưu **Điện thoại** và chụp thử.
+4. Sang tab **Chụp**: live view tự bật. Bấm nút bánh răng để chọn nơi lưu **Điện thoại**, lưới, thước cân bằng, rồi chụp thử.
 
-Nếu bước nào không chạy, ghi lại dòng trạng thái ở đầu màn hình Kết nối hoặc Chụp để sửa.
+Nếu bước nào không chạy: tab **Kết nối > Nhật ký chẩn đoán**, bấm nút chia sẻ và gửi file log (qua Zalo, mail hoặc lưu vào Tệp).
 
 ### Lỗi thường gặp
 

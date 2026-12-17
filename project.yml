@@ -7,8 +7,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.2.0"
-    CURRENT_PROJECT_VERSION: "2"
+    MARKETING_VERSION: "0.3.0"
+    CURRENT_PROJECT_VERSION: "3"
 packages:
   EOSCore:
     path: Packages/EOSCore
@@ -27,6 +27,7 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: CanonConnect/Info.plist
         CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: CanonConnect/Info.plist
       properties:
@@ -45,8 +46,6 @@ targets:
         NSCameraUsageDescription: "Cần quyền này để điều khiển máy ảnh Canon cắm qua cáp USB-C."
         NSPhotoLibraryAddUsageDescription: "Lưu ảnh và video chụp từ máy Canon vào thư viện Ảnh."
         NSPhotoLibraryUsageDescription: "Lưu ảnh và video chụp từ máy Canon vào thư viện Ảnh."
-        NSLocalNetworkUsageDescription: "Kết nối tới máy ảnh Canon qua Wi-Fi trong mạng cục bộ."
-        NSBluetoothAlwaysUsageDescription: "Tìm máy ảnh Canon ở gần qua Bluetooth (chỉ dò, không thay đổi cài đặt máy ảnh)."
 schemes:
   CanonConnect:
     build:

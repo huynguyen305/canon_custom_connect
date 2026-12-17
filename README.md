@@ -2,7 +2,7 @@
 
 App iOS (SwiftUI) để chụp tethering với Canon EOS RP: chụp xong là ảnh về iPhone ngay, không phải rút thẻ hay chờ Canon Camera Connect.
 
-> **Trạng thái:** v0.2. Bản v0.1 đã chạy được trên EOS RP thật qua cáp USB-C (anh Huy thử ngày 17/12/2026). Bản v0.2 làm lại giao diện theo góp ý sau lần thử đó và **chưa thử lại trên máy thật**.
+> **Trạng thái:** v0.3, chỉ kết nối bằng cáp USB-C. Bản v0.1 và v0.2 đã chạy trên EOS RP thật (anh Huy thử ngày 17/12/2026). Bản v0.3 bỏ Wi-Fi và Bluetooth, làm lại màn Chụp theo bố cục app chụp từ xa quen thuộc, thêm thước cân bằng, ảnh mẫu style tự chọn, nhật ký chẩn đoán trong app và logo. Các phần mới của v0.3 **chưa thử trên máy thật**.
 
 ### Tính năng và mức độ sẵn sàng
 
@@ -10,51 +10,50 @@ App iOS (SwiftUI) để chụp tethering với Canon EOS RP: chụp xong là ả
 |---|---|---|---|
 | Chụp đến đâu ảnh về đến đó, JPEG trước, RAW sau | USB-C | Chạy trên RP (v0.1) | Sự kiện PTP của Canon và hàng đợi ưu tiên JPEG |
 | Chụp không cần thẻ, ảnh lưu thẳng vào điện thoại | USB-C | Chạy trên RP (v0.1) | Cần bật "Nhả màn trập không cần thẻ" trên máy |
-| Live view, chỉnh tốc độ, khẩu, ISO, bù sáng, cân bằng trắng | USB-C | Chạy trên RP (v0.1) | v0.2 đổi sang dải chip và vòng xoay giá trị kiểu app Camera của iPhone |
-| Màn hình chụp xoay ngang | Mọi | Mới (v0.2), chưa thử | Live view chiếm hết chiều cao, nút chụp và chế độ ẢNH/VIDEO bên phải |
+| Live view, chỉnh tốc độ, khẩu, ISO, bù sáng, cân bằng trắng | USB-C | Chạy trên RP (v0.1) | v0.3: hàng Tv, Av, ±, ISO và hàng WB, đo sáng, AF, chế độ chụp liên tiếp, Picture Style dưới live view; chạm vào ô để mở vòng xoay giá trị |
+| Màn Chụp dọc và ngang | USB-C | Mới (v0.3), chưa thử | Dọc: live view trên, bảng điều khiển tối bên dưới. Ngang: cột nút trái, live view giữa, bảng điều khiển phải. Có nút phóng to x1/x5/x10, lật gương, nút AF riêng |
+| Thước cân bằng (electronic level) | USB-C | Mới (v0.3), chưa thử | Bật trong Cài đặt của màn Chụp. Hiện góc nghiêng ngang và ngóc lên/cúi xuống, xanh khi cân. Tạm dùng cảm biến của iPhone, nên chỉ đúng khi iPhone gắn cố định trên máy ảnh. App đã gửi lệnh xin dữ liệu cân bằng của máy ảnh (0x913E) và ghi lại dữ liệu lạ để giải mã ở bản sau |
 | Khung lấy nét tại điểm chạm | USB-C | Mới (v0.2), chưa thử | Trắng khi đang lấy nét, xanh khi máy nhận lệnh, cam khi lỗi. Màu dựa trên phản hồi của lệnh nửa nút chụp, chưa đọc được vùng AF thật của máy |
-| Thông tin kiểu Canon trên live view | Mọi | Mới (v0.2), chưa thử | Chế độ chụp, AF, đo sáng, số ảnh còn lại, pin, Tv, Av, thang EV, ISO, WB. Pin qua USB lấy từ iOS; mã chế độ chụp và pin qua Wi-Fi cần hiệu chỉnh theo log |
+| Thông tin kiểu Canon trên live view | Mọi | Mới (v0.2), chưa thử | Chế độ chụp, AF, đo sáng, số ảnh còn lại, pin, Tv, Av, thang EV, ISO, WB. Pin qua USB lấy từ iOS; mã chế độ chụp cần hiệu chỉnh theo log |
 | Ảnh trên thẻ: nhóm theo ngày, chọn nhiều, chọn cả ngày, nhập hàng loạt | USB-C | Mới (v0.2), chưa thử | Lọc JPEG, RAW, Video. Ảnh nhập được lưu vào Ảnh nếu bật "Lưu vào Ảnh" |
 | Chạm để chụp, chạm để lấy nét | USB-C | Chạy trên RP (v0.1) | |
 | Lưới bố cục: 1/3, tỉ lệ vàng, xoắn ốc, 1:1, 4:5, 16:9 | Mọi | Đã viết | |
-| Style màu trên live view, ảnh mẫu cho từng style | Mọi | Mới (v0.2) | Ảnh mẫu là cảnh do app tự vẽ, không dùng ảnh của bên thứ ba |
+| Style màu trên live view, ảnh mẫu cho từng style | Mọi | Mới (v0.3), chưa thử | Nút "Chọn ảnh mẫu" lấy ảnh từ thư viện Ảnh của anh; mọi ô style được vẽ lại trên ảnh đó. Có sẵn một cảnh do app tự vẽ và tuỳ chọn dùng ảnh vừa chụp. Repo không chứa ảnh của bên thứ ba |
 | Chế độ lưu: chỉ gốc, gốc + style, chỉ bản style | Mọi | Mới (v0.2), chưa thử | "Chỉ bản style": chỉ JPEG đã áp style vào Ảnh, file gốc vẫn giữ trong app |
-| Quay live view thành video khi không có thẻ | USB-C | Đã viết | Chế độ VIDEO trên màn Chụp. Video H.264 không tiếng |
+| Quay live view thành video khi không có thẻ | USB-C | Đã viết | Chế độ VIDEO trên màn Chụp. Video H.264 không tiếng, **không phải Full HD**: xem mục Video |
 | Chỉnh RAW (CR3) trên điện thoại | Không cần máy | Đã viết | |
 | Thư viện hơn 500 style | Không cần máy | Đã viết, có unit test | 540 style gốc do app tự sinh (LUT). Nhập thêm file `.cube` |
-| Kết nối Wi-Fi | Wi-Fi | Thử nghiệm | Có hướng dẫn từng bước và tự dò IP máy ảnh. Xem mục Wi-Fi |
-| Bluetooth | Bluetooth | Chỉ dò | Tìm máy ảnh và ghi danh sách dịch vụ Bluetooth vào log. Không bật được Wi-Fi |
+| Nhật ký chẩn đoán | USB-C | Mới (v0.3) | Tab Kết nối > Nhật ký chẩn đoán: xem và chia sẻ file log ngay trên iPhone, không cần Mac |
 
 ### Phần cứng cần có
 
 - **iPhone 15 trở lên (cổng USB-C):** cắm thẳng cáp USB-C to USB-C vào EOS RP.
 - **iPhone cũ (Lightning):** cần Apple Lightning to USB 3 Camera Adapter (loại có cổng sạc) cùng cáp USB-A to USB-C.
-- **EOS RP:** cổng USB 2.0 Hi-Speed (Type-C), Wi-Fi chỉ 2,4 GHz.
+- **EOS RP:** cổng USB 2.0 Hi-Speed (Type-C).
 
-Ước tính chưa đo: JPEG về trong khoảng 0,3 đến 0,5 giây, CR3 khoảng 1 đến 1,5 giây qua USB. Qua Wi-Fi một file RAW có thể mất 10 đến 30 giây.
+Ước tính chưa đo: JPEG về trong khoảng 0,3 đến 0,5 giây, CR3 khoảng 1 đến 1,5 giây qua USB.
 
-### Wi-Fi: cách dùng và giới hạn
+### Vì sao bỏ Wi-Fi và Bluetooth (v0.3)
 
-App dùng chế độ "Điều khiển từ xa (EOS Utility)" có sẵn trên máy ảnh: máy ảnh tự phát Wi-Fi, iPhone vào mạng đó, rồi app nối vào cổng PTP/IP 15740 giống EOS Utility. Trong tab Kết nối có hướng dẫn từng bước và nút tự dò IP máy ảnh (thử lần lượt các địa chỉ trong mạng, vì iOS chặn dò multicast nếu app không có quyền đặc biệt của Apple).
+Ở v0.2, Wi-Fi không kết nối được với RP và Bluetooth không bật được Wi-Fi của máy, vì bước ghép đôi và lệnh Bluetooth của Canon chưa có tài liệu công khai. Bản v0.3 bỏ hẳn cả hai, cùng quyền mạng cục bộ và quyền Bluetooth, để app gọn và chỉ dùng cáp.
 
-Giới hạn còn lại:
+### Video quay từ live view
 
-1. **Ghép đôi:** Canon có bước ghép đôi riêng chưa được công bố. App gửi tên iPhone và một mã định danh cố định, nhưng chưa thử trên RP.
-2. **Bật Wi-Fi qua Bluetooth:** Canon Camera Connect làm được nhờ lệnh Bluetooth riêng của Canon, chưa có tài liệu công khai. App chỉ dò Bluetooth ở chế độ đọc để thu thông tin, không ghi vào máy ảnh.
-3. **Canon CCAPI (HTTP):** phải kích hoạt qua chương trình Canon CAP. Chưa có trong code.
+Không phải Full HD. Video được ghép từ chính các khung hình live view mà máy ảnh gửi qua cáp, nên độ phân giải bằng live view của máy (với EOS RP khoảng 960×640, chưa đo trên máy thật) và số khung hình mỗi giây bằng tốc độ live view về được qua USB 2.0. Kích thước và số khung hình thật hiện trên nhãn REC khi quay và trong Cài đặt của màn Chụp. Muốn Full HD hoặc 4K thì máy ảnh phải tự quay vào thẻ nhớ; đó là việc có thể làm ở bản sau (bấm quay từ app, file nằm trên thẻ, tải về sau).
 
 ### Cấu trúc code
 
 ```
 Packages/EOSCore/        Logic thuần, có unit test: PTP container, mã lệnh Canon,
-                         đọc sự kiện, hàng đợi JPEG trước, PTP/IP, 540 style và LUT
-CanonConnect/Transport/  USB qua ImageCaptureCore, Wi-Fi PTP/IP qua Network.framework, dò IP máy ảnh
-CanonConnect/Bluetooth/  Dò máy ảnh Canon qua Bluetooth (chỉ đọc)
-CanonConnect/Canon/      Phiên làm việc với EOS: remote mode, poll sự kiện, live view, chụp
+                         đọc sự kiện, hàng đợi JPEG trước, 540 style và LUT, tính góc cân bằng
+CanonConnect/Transport/  USB qua ImageCaptureCore, nhật ký chẩn đoán trong app
+CanonConnect/Canon/      Phiên làm việc với EOS: remote mode, poll sự kiện, live view, zoom, chụp
+CanonConnect/Level/      Thước cân bằng từ cảm biến iPhone (CoreMotion)
 CanonConnect/Capture/    Tải ảnh, lưu vào Ảnh, bản style, quay video live view
 CanonConnect/Card/       Duyệt và tải ảnh trên thẻ
 CanonConnect/Editing/    Chỉnh RAW bằng CIRAWFilter
-CanonConnect/Styles/     Kho style và nhập .cube
+CanonConnect/Styles/     Kho style, nhập .cube, ảnh mẫu do anh chọn
+CanonConnect/Assets.xcassets/  Logo app (tạo bằng tools/make_icon.py)
 CanonConnect/UI/         Màn hình SwiftUI
 ```
 
@@ -83,18 +82,17 @@ Cả hai đều dùng tài khoản Apple của anh, nên bước này để anh 
 
 ### Những điều chưa kiểm chứng
 
-- Các phần mới của v0.2 chưa chạy trên máy thật (xem bảng).
-- Mã chế độ chụp (0xD105, 0xD138) và pin qua Wi-Fi (0xD111) lấy từ libgphoto2, cần đối chiếu log trên RP.
+- Các phần mới của v0.3 chưa chạy trên máy thật (xem bảng).
+- Mã chế độ chụp (0xD105, 0xD138), mã chế độ chụp liên tiếp (0xD106) và Picture Style (0xD110) lấy từ libgphoto2, cần đối chiếu log trên RP.
+- Lệnh zoom live view (0x9158) và lệnh xin dữ liệu cân bằng (0x913E) chưa thử trên RP; định dạng dữ liệu cân bằng của Canon chưa có tài liệu.
 - Màu khung lấy nét dựa trên phản hồi lệnh nửa nút chụp, không phải vùng AF máy ảnh báo về.
-- Chế độ lưu "Cả hai" (thẻ và điện thoại) và Wi-Fi đều là thử nghiệm.
+- Chế độ lưu "Cả hai" (thẻ và điện thoại) là thử nghiệm.
 - Tốc độ truyền ở trên là ước tính.
 
 ### Nguồn tham khảo
 
 - Apple: ImageCaptureCore (`ICCameraDevice.requestSendPTPCommand`), danh sách RAW hỗ trợ (support.apple.com/127493)
 - libgphoto2 / libmtp `ptp.h`: mã lệnh và sự kiện Canon EOS
-- Wireshark PTP/IP dissector, CIPA DC-005 (PTP/IP)
-- Canon: hướng dẫn "Connecting to a Computer via Wi-Fi" trên cam.start.canon (các bước EOS Utility)
-- Canon Europe: thông số EOS RP; camerahacks/canon-api: danh sách máy hỗ trợ CCAPI
+- Canon Europe: thông số EOS RP
 
 Picture Style là thương hiệu của Canon. App này không chứa file `.pf2`/`.pf3` nào của Canon hay bên thứ ba.

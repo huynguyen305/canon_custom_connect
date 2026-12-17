@@ -62,6 +62,20 @@ public enum CanonValues {
         1: "Điểm", 3: "Đánh giá", 4: "Một phần", 5: "Trung tâm",
     ]
 
+    /// Drive mode (0xD106), after libgphoto2's table. Short labels for the shooting panel.
+    public static let driveMode: [UInt32: String] = [
+        0x00: "Đơn", 0x01: "Liên tiếp", 0x04: "Liên tiếp H", 0x05: "Liên tiếp L",
+        0x06: "Đơn im lặng", 0x07: "Hẹn giờ liên tiếp", 0x10: "Hẹn giờ 10s", 0x11: "Hẹn giờ 2s",
+        0x12: "Liên tiếp H+", 0x13: "Đơn im lặng", 0x14: "Liên tiếp im lặng",
+    ]
+
+    /// Picture Style (0xD110), after libgphoto2's table.
+    public static let pictureStyle: [UInt32: String] = [
+        0x81: "Chuẩn", 0x82: "Chân dung", 0x83: "Phong cảnh", 0x84: "Trung tính", 0x85: "Trung thực",
+        0x86: "Đơn sắc", 0x87: "Tự động", 0x88: "Chi tiết mịn", 0x21: "Người dùng 1", 0x22: "Người dùng 2",
+        0x23: "Người dùng 3",
+    ]
+
     /// Best-effort battery percentage from Canon's BatteryPower (0xD111).
     /// The encoding is not documented: values 0...100 are taken as a percentage,
     /// small level codes are mapped to rough steps. Returns nil when unsure.
@@ -109,6 +123,8 @@ public enum CanonValues {
         case .focusMode: return focusMode[value] ?? "AF \(value)"
         case .meteringMode: return metering[value] ?? "Đo \(value)"
         case .availableShots: return "[\(value)]"
+        case .driveMode: return driveMode[value] ?? "Drive \(value)"
+        case .pictureStyle: return pictureStyle[value] ?? String(format: "Style 0x%02X", value)
         default: return String(value)
         }
     }
@@ -142,6 +158,23 @@ public enum LiveViewFrame {
             pos = end
         }
         return scanForJPEG(r.data)
+    }
+
+    /// Splits a GetViewFinderData payload into its records (type, payload without the 8-byte
+    /// header). Type 1 is the JPEG; other types carry extra data whose meaning is not
+    /// documented, which the app logs so it can be decoded later (for example level data).
+    public static func chunks(_ payload: Data) -> [(type: UInt32, data: Data)] {
+        let r = ByteReader(payload)
+        var out: [(type: UInt32, data: Data)] = []
+        var pos = 0
+        while pos + 8 <= r.data.count {
+            guard let size = r.u32(at: pos), let type = r.u32(at: pos + 4), size >= 8 else { break }
+            let end = pos + Int(size)
+            if end > r.data.count { break }
+            out.append((type, r.data.subdata(in: (pos + 8)..<end)))
+            pos = end
+        }
+        return out
     }
 
     static func scanForJPEG(_ d: Data) -> Data? {

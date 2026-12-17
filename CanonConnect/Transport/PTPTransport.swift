@@ -1,7 +1,7 @@
 import Foundation
 import EOSCore
 
-/// One PTP session to a camera, over USB (ImageCaptureCore) or Wi-Fi (PTP/IP).
+/// One PTP session to a camera, over USB-C through ImageCaptureCore.
 /// Implementations must run one transaction at a time.
 protocol PTPTransport: AnyObject {
     var displayName: String { get }
@@ -12,7 +12,6 @@ protocol PTPTransport: AnyObject {
 
 enum TransportKind: String {
     case usb = "USB-C"
-    case wifi = "Wi-Fi"
 }
 
 enum TransportError: LocalizedError {

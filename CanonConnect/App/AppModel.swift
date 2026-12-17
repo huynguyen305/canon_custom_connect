@@ -40,15 +40,26 @@ final class AppModel: ObservableObject {
     @Published var grid: GridStyle = .thirds
     @Published var tapAction: TapAction = .focus
     @Published private(set) var isRecording = false
-    @Published var wifiHost = UserDefaults.standard.string(forKey: "wifi.host") ?? "192.168.1.2"
+    @Published private(set) var recordingStartedAt: Date?
     @Published var selectedTab: AppTab = .capture
     @Published var captureMode: CaptureMode = .photo
     @Published private(set) var focusMark: FocusMark?
-    @Published private(set) var wifiScanning = false
+    /// Flip live view left to right (display only), like Canon's mirror button.
+    @Published var mirrorLiveView = false
+    @Published var showLevel = UserDefaults.standard.bool(forKey: "ui.showLevel") {
+        didSet {
+            UserDefaults.standard.set(showLevel, forKey: "ui.showLevel")
+            updateLevel()
+        }
+    }
+    /// Shooting info drawn on top of live view (the panel below already shows it).
+    @Published var showInfoOverlay = UserDefaults.standard.bool(forKey: "ui.showInfoOverlay") {
+        didSet { UserDefaults.standard.set(showInfoOverlay, forKey: "ui.showInfoOverlay") }
+    }
 
     let looks = LookStore()
     let card = CardBrowser()
-    let bluetooth = CanonBLEScanner()
+    let level = LevelMonitor()
     lazy var captures = CaptureCoordinator(looks: looks)
 
     private let usb = USBCameraLink()
@@ -69,39 +80,6 @@ final class AppModel: ObservableObject {
         usb.start()
     }
 
-    /// Probes the phone's Wi-Fi subnet for something listening on PTP/IP (TCP 15740),
-    /// then connects to the first hit. Works when the phone has joined the camera's own network.
-    func findCameraOnWiFi() async {
-        guard !wifiScanning else { return }
-        guard let ip = WiFiScanner.localIPv4() else {
-            status = "iPhone chưa vào mạng Wi-Fi nào. Vào Cài đặt > Wi-Fi, chọn mạng của máy ảnh trước."
-            return
-        }
-        wifiScanning = true
-        status = "Đang tìm máy ảnh trong mạng \(ip)…"
-        let found = await WiFiScanner.findPTPIPHost(near: ip)
-        wifiScanning = false
-        guard let host = found else {
-            status = "Không thấy máy ảnh nào mở cổng 15740 trong mạng này. Kiểm tra máy ảnh đang ở màn hình chờ kết nối EOS Utility."
-            return
-        }
-        wifiHost = host
-        await connectWiFi()
-    }
-
-    func connectWiFi() async {
-        UserDefaults.standard.set(wifiHost, forKey: "wifi.host")
-        status = "Đang kết nối Wi-Fi tới \(wifiHost)… Nếu máy ảnh hỏi ghép đôi, bấm OK trên máy."
-        let t = PTPIPTransport(host: wifiHost)
-        do {
-            try await t.connect(friendlyName: UIDevice.current.name)
-            await begin(with: t)
-        } catch {
-            status = "Wi-Fi chưa được: \(error.localizedDescription)"
-            t.close()
-        }
-    }
-
     private func cameraReady(_ cam: ICCameraDevice) async {
         card.attach(cam)
         await begin(with: USBPTPTransport(camera: cam))
@@ -116,6 +94,7 @@ final class AppModel: ObservableObject {
         _ = await PhotoSaver.ensureAccess()
         await s.start()
         startBatteryPolling(s)
+        updateLevel()
     }
 
     private func startBatteryPolling(_ s: CanonEOSSession) {
@@ -140,6 +119,15 @@ final class AppModel: ObservableObject {
         status = message
     }
 
+    /// Starts the phone sensors and asks the camera for its level data while the level is shown.
+    func updateLevel() {
+        if showLevel { level.start() } else { level.stop() }
+        if let s = session {
+            let on = showLevel
+            Task { await s.requestLevel(on) }
+        }
+    }
+
     // MARK: Live view
 
     private func handleFrame(_ frame: CGImage) {
@@ -152,6 +140,7 @@ final class AppModel: ObservableObject {
     func toggleRecording() async {
         if isRecording {
             isRecording = false
+            recordingStartedAt = nil
             if let url = await recorder.finish() {
                 try? await PhotoSaver.saveVideo(at: url)
                 status = "Đã lưu video live view vào Ảnh"
@@ -165,6 +154,10 @@ final class AppModel: ObservableObject {
                 // H.264 needs even dimensions.
                 try recorder.start(width: frame.width & ~1, height: frame.height & ~1)
                 isRecording = true
+                recordingStartedAt = Date()
+                if let s = session {
+                    DebugLog.note("Recording live view at \(frame.width)x\(frame.height), \(Int(s.liveFPS.rounded())) fps")
+                }
             } catch {
                 status = "Không quay được: \(error.localizedDescription)"
             }
@@ -182,6 +175,19 @@ final class AppModel: ObservableObject {
         case .none:
             break
         }
+    }
+
+    /// AF button: focus where the last AF box was, or in the middle.
+    func autofocusNow() async {
+        guard let s = session else { return }
+        let point = focusMark?.point ?? CGPoint(x: 0.5, y: 0.5)
+        let mark = FocusMark(point: point, state: .focusing)
+        focusMark = mark
+        let ok = await s.autofocus()
+        guard focusMark?.id == mark.id else { return }
+        focusMark?.state = ok ? .focused : .failed
+        try? await Task.sleep(nanoseconds: 2_500_000_000)
+        if focusMark?.id == mark.id { focusMark = nil }
     }
 
     private func focus(_ s: CanonEOSSession, at point: CGPoint) async {

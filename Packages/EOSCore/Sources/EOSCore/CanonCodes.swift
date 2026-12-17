@@ -44,6 +44,9 @@ public enum CanonOp {
     public static let setLiveAfFrame: UInt16 = 0x915A
     public static let touchAfPosition: UInt16 = 0x915B
     public static let afCancel: UInt16 = 0x9160
+    /// Asks the camera to report its electronic level (1 = on, 0 = off). Code from libgphoto2;
+    /// where the camera puts the roll and pitch values is not documented yet.
+    public static let setRequestRollingPitchingLevel: UInt16 = 0x913E
 }
 
 /// Standard PTP operations we also use.

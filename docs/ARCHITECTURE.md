@@ -4,7 +4,6 @@
 
 ```
 EOS RP ──USB-C──> ImageCaptureCore (ICCameraDevice.requestSendPTPCommand)
-       ──Wi-Fi──> PTP/IP qua NWConnection (thử nghiệm)
                        │
                 PTPTransport (giao thức chung, một giao dịch một lúc)
                        │
@@ -25,10 +24,15 @@ EOS RP ──USB-C──> ImageCaptureCore (ICCameraDevice.requestSendPTPCommand
 
 ### Tầng truyền dẫn
 
-`PTPTransport` là một giao thức nhỏ: gửi một lệnh PTP (mã lệnh, tối đa 5 tham số, dữ liệu gửi kèm nếu có) và nhận về mã phản hồi cùng dữ liệu. USB và Wi-Fi đều tuân theo nó, nên phần logic Canon không biết đang chạy trên đường nào.
+`PTPTransport` là một giao thức nhỏ: gửi một lệnh PTP (mã lệnh, tối đa 5 tham số, dữ liệu gửi kèm nếu có) và nhận về mã phản hồi cùng dữ liệu. Từ v0.3 chỉ còn USB; giao thức vẫn giữ để phần logic Canon tách khỏi phần cứng và dễ kiểm thử.
 
 - **USB:** `ICDeviceBrowser` tìm máy, xin quyền điều khiển (`requestControlAuthorization`) và quyền đọc nội dung, mở phiên, rồi gửi lệnh qua `requestSendPTPCommand`. Có khóa (`AsyncLock`) để mỗi lúc chỉ một giao dịch.
-- **Wi-Fi:** hai kết nối TCP tới cổng 15740 (lệnh và sự kiện) theo CIPA DC-005. Bước ghép đôi riêng của Canon chưa được làm.
+
+Mọi lệnh và phản hồi được ghi vào `DebugLog`, một bộ đệm vòng 3000 dòng trong app. Màn Nhật ký chẩn đoán cho xem và chia sẻ file log ngay trên iPhone.
+
+### Thước cân bằng
+
+`LevelMonitor` đọc vector trọng lực từ CoreMotion 30 lần mỗi giây. `LevelMath` (EOSCore, có unit test) đổi vector đó thành góc nghiêng ngang (roll) và góc ngóc/cúi (pitch) theo hướng màn hình đang xoay. Vì đây là cảm biến của iPhone nên chỉ đúng khi iPhone gắn trên máy ảnh. Song song, app gửi `SetRequestRollingPitchingLevel` (0x913E) và ghi lại mọi khối dữ liệu live view có loại khác JPEG để tìm dữ liệu cân bằng của chính máy ảnh.
 
 ### Phiên Canon
 

@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import ImageIO
 import EOSCore
 
 /// Draws an original sample scene (sky, sun, hills, water, a face-like skin patch, a red jacket,
@@ -75,31 +76,119 @@ enum SampleScene {
     }
 }
 
+/// Sample photos the user picked from their library for judging looks. Stored inside the app
+/// (Documents/StyleSamples) as resized JPEGs, so no third-party photo ships with the app.
+@MainActor
+final class SampleStore: ObservableObject {
+    struct Sample: Identifiable, Equatable {
+        let id: String
+        let url: URL?          // nil for the generated scene
+        var isGenerated: Bool { url == nil }
+    }
+
+    static let generatedID = "scene"
+    @Published private(set) var samples: [Sample] = []
+    @Published var activeID: String {
+        didSet { UserDefaults.standard.set(activeID, forKey: "style.sampleID") }
+    }
+
+    private let folder: URL = {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let url = docs.appendingPathComponent("StyleSamples", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }()
+
+    init() {
+        activeID = UserDefaults.standard.string(forKey: "style.sampleID") ?? SampleStore.generatedID
+        reload()
+        if !samples.contains(where: { $0.id == activeID }) { activeID = SampleStore.generatedID }
+    }
+
+    var active: Sample { samples.first { $0.id == activeID } ?? Sample(id: Self.generatedID, url: nil) }
+
+    func reload() {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey])) ?? []
+        let sorted = files.filter { $0.pathExtension.lowercased() == "jpg" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        samples = [Sample(id: Self.generatedID, url: nil)] + sorted.map { Sample(id: $0.lastPathComponent, url: $0) }
+    }
+
+    /// Saves a picked photo (any format ImageIO reads), resized to 1600 px on the long side.
+    func add(imageData: Data) -> Bool {
+        guard let src = CGImageSourceCreateWithData(imageData as CFData, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 1600,
+              ] as CFDictionary) else { return false }
+        let name = "sample-\(Int(Date().timeIntervalSince1970 * 1000)).jpg"
+        let url = folder.appendingPathComponent(name)
+        guard let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil) else { return false }
+        CGImageDestinationAddImage(dest, cg, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return false }
+        reload()
+        activeID = name
+        return true
+    }
+
+    func remove(_ sample: Sample) {
+        guard let url = sample.url else { return }
+        try? FileManager.default.removeItem(at: url)
+        if activeID == sample.id { activeID = Self.generatedID }
+        reload()
+    }
+
+    /// Small version of an image file for the style tiles.
+    nonisolated static func loadImage(_ url: URL, maxPixel: Int) -> CGImage? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(src, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+        ] as CFDictionary)
+    }
+}
+
 /// Renders a small sample thumbnail per look, off the main thread, and caches it.
-/// Built-in looks are computed straight from their recipe (exact), so no LUT is needed.
+/// The base picture is the active sample (a photo the user picked, or the generated scene).
 @MainActor
 final class StyleThumbnails: ObservableObject {
     @Published private(set) var images: [String: CGImage] = [:]
     private var inFlight: Set<String> = []
     private let queue = DispatchQueue(label: "style.thumbs", qos: .userInitiated, attributes: .concurrent)
-    private let base: (pixels: [UInt8], width: Int, height: Int)?
+    private var base: (pixels: [UInt8], width: Int, height: Int)?
+    private var baseKey = ""
+    private var generation = 0
 
     init() {
-        base = StyleThumbnails.pixels(of: SampleScene.make(width: 180, height: 120))
+        setBase(url: nil, key: SampleStore.generatedID)
+    }
+
+    /// Switches the picture every tile is rendered on. Clears the cache when it changes.
+    func setBase(url: URL?, key: String) {
+        guard key != baseKey else { return }
+        baseKey = key
+        generation += 1
+        images = [:]
+        inFlight = []
+        let image = url.flatMap { SampleStore.loadImage($0, maxPixel: 240) } ?? SampleScene.make(width: 180, height: 120)
+        base = StyleThumbnails.pixels(of: image)
     }
 
     func request(_ look: LookRecipe) {
         guard images[look.id] == nil, !inFlight.contains(look.id), let base else { return }
         inFlight.insert(look.id)
+        let gen = generation
         queue.async { [weak self] in
             let image = StyleThumbnails.render(look, base: base)
             Task { @MainActor in
-                self?.inFlight.remove(look.id)
-                if let image { self?.images[look.id] = image }
+                guard let self, self.generation == gen else { return }
+                self.inFlight.remove(look.id)
+                if let image { self.images[look.id] = image }
             }
         }
     }
-
     nonisolated static func pixels(of image: CGImage?) -> (pixels: [UInt8], width: Int, height: Int)? {
         guard let image else { return nil }
         let w = image.width, h = image.height

@@ -2,9 +2,10 @@ import SwiftUI
 import CoreImage
 import EOSCore
 import UniformTypeIdentifiers
+import PhotosUI
 
-/// Browse the built-in looks by family, try them on a sample or the latest photo,
-/// pick one for live view and the styled copy, and import .cube files.
+/// Browse the built-in looks by family, try them on sample photos the user picked from their
+/// library (or the latest shot), pick one for live view and the styled copy, and import .cube files.
 struct StylesView: View {
     @EnvironmentObject var looks: LookStore
     @EnvironmentObject var captures: CaptureCoordinator
@@ -12,7 +13,9 @@ struct StylesView: View {
     @State private var family: String = ""
     @State private var importing = false
     @State private var importError: String?
-    @State private var previewOnMine = false
+    @StateObject private var samples = SampleStore()
+    @State private var pickerItem: PhotosPickerItem?
+    @State private var useLatest = false
 
     private let columns = [GridItem(.adaptive(minimum: 104), spacing: 8)]
 
@@ -20,20 +23,14 @@ struct StylesView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 10) {
-                    StylePreview(selection: looks.selection, sourceURL: previewOnMine ? latestPhotoURL : nil)
+                    StylePreview(selection: looks.selection, sourceURL: previewURL)
                         .frame(height: 220)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                     HStack {
                         Text(looks.selection.name).font(.headline)
                         Spacer()
-                        Picker("Ảnh thử", selection: $previewOnMine) {
-                            Text("Ảnh mẫu").tag(false)
-                            Text("Ảnh của tôi").tag(true)
-                        }
-                        .pickerStyle(.segmented)
-                        .frame(width: 190)
-                        .disabled(latestPhotoURL == nil)
                     }
+                    sampleRow
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Sau khi chụp, lưu vào Ảnh:").font(.footnote)
                         Picker("Lưu", selection: $looks.saveMode) {
@@ -68,7 +65,22 @@ struct StylesView: View {
                 .padding(.horizontal)
             }
             .navigationTitle("Style màu (\(looks.builtIn.count))")
-            .onAppear { if family.isEmpty { family = looks.families.first ?? "" } }
+            .onAppear {
+                if family.isEmpty { family = looks.families.first ?? "" }
+                syncThumbBase()
+            }
+            .onChange(of: samples.activeID) { _ in syncThumbBase() }
+            .onChange(of: useLatest) { _ in syncThumbBase() }
+            .onChange(of: pickerItem) { item in
+                guard let item else { return }
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self) {
+                        useLatest = false
+                        _ = samples.add(imageData: data)
+                    }
+                    pickerItem = nil
+                }
+            }
             .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "cube") ?? .data, .data]) { result in
                 do {
                     try looks.importCube(from: result.get())
@@ -86,6 +98,73 @@ struct StylesView: View {
         case .originalAndStyled: return "Lưu ảnh gốc từ máy và thêm một bản JPEG đã áp style."
         case .styledOnly: return "Chỉ bản JPEG đã áp style vào Ảnh. JPEG gốc và RAW vẫn giữ trong tab Ảnh của app."
         }
+    }
+
+    /// Picture used for the big preview and every tile.
+    private var previewURL: URL? {
+        useLatest ? latestPhotoURL : samples.active.url
+    }
+
+    private func syncThumbBase() {
+        if useLatest, let url = latestPhotoURL {
+            thumbs.setBase(url: url, key: "latest:" + url.lastPathComponent)
+        } else {
+            thumbs.setBase(url: samples.active.url, key: samples.active.id)
+        }
+    }
+
+    /// Row of sample pictures: the generated scene, photos the user added, the latest shot, and +.
+    private var sampleRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(samples.samples) { sample in
+                        sampleChip(selected: !useLatest && samples.activeID == sample.id,
+                                   url: sample.url, title: sample.isGenerated ? "Cảnh vẽ" : nil) {
+                            useLatest = false
+                            samples.activeID = sample.id
+                        }
+                        .contextMenu {
+                            if !sample.isGenerated {
+                                Button(role: .destructive) { samples.remove(sample) } label: {
+                                    Label("Bỏ ảnh mẫu này", systemImage: "trash")
+                                }
+                            }
+                        }
+                    }
+                    if let latest = latestPhotoURL {
+                        sampleChip(selected: useLatest, url: latest, title: "Vừa chụp") { useLatest = true }
+                    }
+                    PhotosPicker(selection: $pickerItem, matching: .images) {
+                        VStack(spacing: 2) {
+                            Image(systemName: "plus").font(.title3)
+                            Text("Chọn ảnh mẫu").font(.system(size: 9))
+                        }
+                        .frame(width: 72, height: 54)
+                        .background(RoundedRectangle(cornerRadius: 6).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4])))
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            Text("Ảnh mẫu lấy từ thư viện Ảnh của anh, chỉ lưu trong app. Nhấn giữ một ảnh để bỏ.")
+                .font(.caption2).foregroundStyle(.secondary)
+        }
+    }
+
+    private func sampleChip(selected: Bool, url: URL?, title: String?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            ZStack(alignment: .bottom) {
+                SampleThumb(url: url)
+                if let title {
+                    Text(title).font(.system(size: 9, weight: .semibold))
+                        .padding(.horizontal, 4).background(.black.opacity(0.6))
+                }
+            }
+            .frame(width: 72, height: 54)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(selected ? Color.accentColor : .clear, lineWidth: 3))
+        }
+        .buttonStyle(.plain)
     }
 
     private var latestPhotoURL: URL? {
@@ -145,14 +224,13 @@ struct StylePreview: View {
                 Image(decorative: image, scale: 1).resizable().scaledToFit()
             }
         }
-        .task(id: "\(selection.id)|\(sourceURL?.path ?? "chart")") { render() }
+        .task(id: "\(selection.id)|\(sourceURL?.path ?? "scene")") { render() }
     }
 
     private func render() {
         let base: CIImage
-        if let sourceURL, let src = CIImage(contentsOf: sourceURL, options: [.applyOrientationProperty: true]) {
-            let s = 600 / max(src.extent.width, src.extent.height)
-            base = src.transformed(by: CGAffineTransform(scaleX: s, y: s))
+        if let sourceURL, let cg = SampleStore.loadImage(sourceURL, maxPixel: 900) {
+            base = CIImage(cgImage: cg)
         } else if let scene = SampleScene.make(width: 600, height: 400) {
             base = CIImage(cgImage: scene)
         } else {
@@ -189,5 +267,25 @@ struct StylePreview: View {
             layers.append(CIImage(color: c).cropped(to: CGRect(x: CGFloat(i) * sw, y: 0, width: sw, height: h / 3)))
         }
         return layers.dropFirst().reduce(layers[0]) { $1.composited(over: $0) }
+    }
+}
+
+/// Small thumbnail of a sample file, or of the generated scene when `url` is nil.
+private struct SampleThumb: View {
+    let url: URL?
+    @State private var image: CGImage?
+
+    var body: some View {
+        ZStack {
+            Color.white.opacity(0.06)
+            if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() }
+        }
+        .task(id: url?.path ?? "scene") {
+            if let url {
+                image = await Task.detached { SampleStore.loadImage(url, maxPixel: 160) }.value
+            } else {
+                image = SampleScene.make(width: 144, height: 108)
+            }
+        }
     }
 }
