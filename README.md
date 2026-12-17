@@ -71,7 +71,7 @@ File `.ipa` từ CI chưa được ký nên chưa cài thẳng được. Các c�
 - **Apple Developer Program (99 USD/năm):** ký và phát hành qua TestFlight, app dùng lâu dài.
 - **Apple ID miễn phí + Sideloadly hoặc AltStore trên Windows:** tự ký bằng tài khoản của anh, phải ký lại mỗi 7 ngày.
 
-Cả hai đều dùng tài khoản Apple của anh, nên bước này để anh quyết định.
+Cả hai đều dùng tài khoản Apple của anh, nên bước này để anh quyết định. Hướng dẫn cách dùng Apple ID miễn phí và Sideloadly trên Windows: [docs/INSTALL.md](docs/INSTALL.md).
 
 ### Những điều chưa kiểm chứng
 
