@@ -32,10 +32,12 @@ struct CaptureView: View {
         }
     }
 
-    /// Canon's app opens straight into live view; do the same when a camera is connected.
+    /// Canon's app opens straight into live view; do the same when a camera is connected,
+    /// on the screen the user picked (phone, camera, or both).
     private func startLiveViewIfNeeded() {
         guard let s = model.session, !s.isLiveViewOn else { return }
-        Task { await s.startLiveView() }
+        let output = model.liveOutput
+        Task { await s.setLiveOutput(output) }
     }
 
     // MARK: Layouts
@@ -45,6 +47,7 @@ struct CaptureView: View {
             HStack(spacing: 26) {
                 BackButton()
                 Spacer()
+                LiveOutputMenu()
                 ZoomButton()
                 MirrorButton()
                 SettingsButton(show: $showSettings)
@@ -99,10 +102,12 @@ struct CaptureView: View {
             VStack(spacing: 0) {
                 BackButton()
                 Spacer()
+                LiveOutputMenu()
+                Spacer().frame(height: 26)
                 ZoomButton()
-                Spacer().frame(height: 34)
+                Spacer().frame(height: 26)
                 MirrorButton()
-                Spacer().frame(height: 34)
+                Spacer().frame(height: 26)
                 SettingsButton(show: $showSettings)
             }
             .frame(width: 64)
@@ -160,7 +165,7 @@ struct CaptureView: View {
     }
 
     private func dial(_ session: CanonEOSSession, _ prop: CanonProp) -> some View {
-        ValueDial(values: session.allowed[prop] ?? [], current: session.values[prop],
+        ValueDial(values: session.options(for: prop), current: session.values[prop],
                   label: { CanonValues.label(prop: prop, value: $0) }) { v in
             Task { await session.set(prop, v) }
         }
@@ -179,6 +184,35 @@ private struct BackButton: View {
         }
         .foregroundStyle(.white)
         .accessibilityLabel("Quay lại")
+    }
+}
+
+/// Where live view shows: on the phone only, on the camera only, or on both. With "both" the
+/// camera's own screen stays on, so its buttons and dials can be used while shooting from the phone.
+private struct LiveOutputMenu: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        Menu {
+            Picker("Live view", selection: $model.liveOutput) {
+                Label("Trên điện thoại", systemImage: "iphone").tag(CanonEVFOutput.host)
+                Label("Trên máy ảnh", systemImage: "camera").tag(CanonEVFOutput.camera)
+                Label("Cả hai", systemImage: "rectangle.on.rectangle").tag(CanonEVFOutput.both)
+            }
+        } label: {
+            Image(systemName: Self.symbol(model.liveOutput))
+                .font(.system(size: 24))
+                .frame(width: 44, height: 44)
+                .foregroundStyle(.white)
+        }
+        .accessibilityLabel("Chọn nơi hiện live view")
+    }
+
+    static func symbol(_ o: CanonEVFOutput) -> String {
+        switch o {
+        case .host: return "iphone"
+        case .camera: return "camera"
+        case .both: return "rectangle.on.rectangle"
+        }
     }
 }
 
@@ -259,7 +293,7 @@ private struct StatusLine: View {
         @ObservedObject var session: CanonEOSSession
         var body: some View {
             HStack(spacing: 14) {
-                BatteryIndicator(percent: session.batteryPercent)
+                BatteryIndicator(percent: session.batteryPercent, coarse: session.batteryIsCoarse)
                 if let shots = session.values[.availableShots] {
                     Text("[\(shots)]")
                 }
@@ -291,15 +325,14 @@ struct LiveViewPane: View {
                 } else {
                     VStack(spacing: 6) {
                         Image(systemName: "camera.viewfinder").font(.largeTitle)
-                        Text(model.session == nil ? "Chưa kết nối" : "Đang mở live view…").font(.caption)
+                        Text(model.session == nil ? "Chưa kết nối" :
+                                (model.liveOutput == .camera ? "Live view đang hiện trên máy ảnh" : "Đang mở live view…"))
+                            .font(.caption)
                     }
                     .foregroundStyle(.secondary)
                 }
                 GridOverlay(style: model.grid)
                 CornerMarks()
-                if model.showLevel {
-                    LevelOverlay(level: model.level)
-                }
                 if let session = model.session {
                     if model.showInfoOverlay { CanonInfoOverlay(session: session) }
                     if showStatusInside {
@@ -364,69 +397,6 @@ private struct CornerMarks: View {
     }
 }
 
-/// Canon-style electronic level: two side bars that rotate with the horizon (green when level),
-/// a fixed red centre mark, and a pitch scale in the middle with a moving marker.
-struct LevelOverlay: View {
-    @ObservedObject var level: LevelMonitor
-
-    var body: some View {
-        Canvas { ctx, size in
-            let c = CGPoint(x: size.width / 2, y: size.height / 2)
-            let w = size.width
-            let rollOK = LevelMath.isLevel(level.roll)
-            let pitchOK = LevelMath.isLevel(level.pitch)
-            let barColor: Color = rollOK ? .green : .white
-
-            // Grey arcs left and right with ticks every 15 degrees.
-            let radius = min(w * 0.2, size.height * 0.42)
-            for side in [-1.0, 1.0] {
-                var arc = Path()
-                let start = side < 0 ? 135.0 : -45.0
-                arc.addArc(center: c, radius: radius, startAngle: .degrees(start), endAngle: .degrees(start + 90), clockwise: false)
-                ctx.stroke(arc, with: .color(.white.opacity(0.55)), lineWidth: 5)
-                for t in stride(from: -30.0, through: 30.0, by: 15.0) {
-                    let a = (side < 0 ? 180 + t : t) * .pi / 180
-                    var tick = Path()
-                    tick.move(to: CGPoint(x: c.x + cos(a) * (radius - 4), y: c.y + sin(a) * (radius - 4)))
-                    tick.addLine(to: CGPoint(x: c.x + cos(a) * (radius + 4), y: c.y + sin(a) * (radius + 4)))
-                    ctx.stroke(tick, with: .color(.white.opacity(0.8)), lineWidth: 1)
-                }
-            }
-
-            // Horizon bars, rotated opposite to the camera tilt so they follow the real horizon.
-            var bars = ctx
-            bars.translateBy(x: c.x, y: c.y)
-            bars.rotate(by: .degrees(-level.roll))
-            for side in [-1.0, 1.0] {
-                let r = CGRect(x: side < 0 ? -w * 0.36 : w * 0.11, y: -3, width: w * 0.25, height: 6)
-                bars.fill(Path(r.insetBy(dx: -1, dy: -1)), with: .color(.black.opacity(0.6)))
-                bars.fill(Path(r), with: .color(barColor))
-            }
-            // Fixed centre reference.
-            let centre = CGRect(x: c.x - w * 0.05, y: c.y - 2, width: w * 0.1, height: 4)
-            ctx.fill(Path(centre), with: .color(rollOK ? .green : .red))
-
-            // Pitch scale: ticks every 5 degrees up to ±15, marker moves with pitch.
-            let unit = size.height * 0.035
-            for i in -3...3 where i != 0 {
-                let y = c.y + CGFloat(i) * unit * 1.6
-                let half: CGFloat = abs(i) == 3 ? 14 : 9
-                ctx.fill(Path(CGRect(x: c.x - half, y: y - 1, width: half * 2, height: 2)), with: .color(.white.opacity(0.85)))
-            }
-            let py = c.y - CGFloat(max(-17, min(17, level.pitch))) / 5 * unit * 1.6
-            let marker = CGRect(x: c.x - 16, y: py - 9, width: 32, height: 18)
-            ctx.stroke(Path(roundedRect: marker, cornerRadius: 2), with: .color(pitchOK ? .green : .yellow), lineWidth: 2)
-
-            let text = Text(String(format: "%+.1f°   %+.1f°", level.roll, level.pitch))
-                .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                .foregroundColor(.white)
-            ctx.draw(text, at: CGPoint(x: c.x, y: c.y + unit * 6.2))
-        }
-        .shadow(color: .black.opacity(0.6), radius: 1)
-        .allowsHitTesting(false)
-    }
-}
-
 /// "REC 00:12 · 960×640 · 24 fps": recording time and what the live view stream really delivers.
 private struct RecordingBadge: View {
     @EnvironmentObject var model: AppModel
@@ -469,7 +439,7 @@ struct CanonInfoOverlay: View {
                 if let shots = session.values[.availableShots] {
                     Text("[\(shots)]")
                 }
-                BatteryIndicator(percent: session.batteryPercent)
+                BatteryIndicator(percent: session.batteryPercent, coarse: session.batteryIsCoarse)
             }
             .padding(.horizontal, 8).padding(.top, 6)
             Spacer()
@@ -545,14 +515,17 @@ private struct Toast: View {
     }
 }
 
+/// Battery icon. Canon only reports four steps over USB (like the bars on the camera), so the
+/// number is shown only when the camera gives a real percentage.
 struct BatteryIndicator: View {
     let percent: Int?
+    var coarse = false
 
     var body: some View {
         HStack(spacing: 2) {
             Image(systemName: symbol)
                 .foregroundStyle((percent ?? 100) <= 15 ? Color.red : Color.white)
-            if let percent { Text("\(percent)%") }
+            if let percent, !coarse { Text("\(percent)%") }
         }
     }
 
@@ -634,8 +607,14 @@ struct ValueDial: View {
     @State private var drag: CGFloat = 0
     @State private var pending: UInt32?
     @State private var lastHaptic = 0
-    private let step: CGFloat = 66
     private let haptics = UISelectionFeedbackGenerator()
+
+    /// Spacing between values, wide enough for the longest label so names such as white balance
+    /// presets never overlap (about 7.5 pt per character at this font size, plus a gap).
+    private var step: CGFloat {
+        let longest = values.map { label($0).count }.max() ?? 4
+        return max(66, CGFloat(longest) * 7.5 + 22)
+    }
 
     private var baseIndex: Int {
         let target = pending ?? current
@@ -757,7 +736,7 @@ private struct ExposureRow: View {
 
     @ViewBuilder
     private func cell(_ prop: CanonProp, badge: String) -> some View {
-        let enabled = !(session.allowed[prop] ?? []).isEmpty
+        let enabled = !session.options(for: prop).isEmpty
         let isActive = active == prop
         Button {
             active = isActive ? nil : prop
@@ -794,6 +773,7 @@ private struct SettingsRow: View {
             cell(.whiteBalance) { wbIcon }
             cell(.meteringMode) { Image(systemName: meteringSymbol).font(.system(size: 30, weight: .light)) }
             cell(.focusMode) { afIcon }
+            cell(.afMethod) { afMethodIcon }
             cell(.driveMode) { driveIcon }
             cell(.pictureStyle) { styleIcon }
         }
@@ -802,14 +782,14 @@ private struct SettingsRow: View {
 
     @ViewBuilder
     private func cell<Content: View>(_ prop: CanonProp, @ViewBuilder _ content: () -> Content) -> some View {
-        let enabled = !(session.allowed[prop] ?? []).isEmpty
+        let enabled = !session.options(for: prop).isEmpty
         let isActive = active == prop
         Button {
             active = isActive ? nil : prop
         } label: {
             content()
                 .foregroundStyle(isActive ? Color.yellow : (enabled ? Color.white : Color(white: 0.4)))
-                .frame(maxWidth: vertical ? 76 : .infinity, minHeight: vertical ? 64 : 50)
+                .frame(maxWidth: vertical ? 76 : .infinity, minHeight: vertical ? 54 : 50)
         }
         .disabled(!enabled)
         .accessibilityLabel(session.label(prop))
@@ -862,6 +842,26 @@ private struct SettingsRow: View {
         }
     }
 
+    /// AF method (face + tracking, zone, 1-point, ...), drawn as a small frame icon with a caption.
+    private var afMethodIcon: some View {
+        let v = session.values[.afMethod]
+        let symbol: String
+        let caption: String
+        switch v {
+        case 2?: symbol = "person.crop.square"; caption = "MẶT"
+        case 4?, 7?, 8?, 11?, 12?, 13?: symbol = "square.grid.3x3.square"; caption = "VÙNG"
+        case 1?: symbol = "plus.viewfinder"; caption = "1 ĐIỂM"
+        case 5?, 6?: symbol = "square.grid.3x3.middle.filled"; caption = "MỞ RỘNG"
+        case 10?: symbol = "smallcircle.filled.circle"; caption = "SPOT"
+        case 14?: symbol = "rectangle.dashed"; caption = "TOÀN"
+        default: symbol = "viewfinder"; caption = "KIỂU AF"
+        }
+        return VStack(spacing: 1) {
+            Image(systemName: symbol).font(.system(size: 24, weight: .regular))
+            Text(caption).font(.system(size: 8, weight: .bold)).lineLimit(1)
+        }
+    }
+
     private var driveIcon: some View {
         let v = session.values[.driveMode] ?? 0
         let symbol: String
@@ -906,37 +906,61 @@ private struct AFButton: View {
 }
 
 /// Canon-style shutter: white disc inside a white ring. Red dot in video mode.
+/// In photo mode the press is held on the camera while the finger stays down, so a continuous
+/// drive mode shoots a burst, exactly like holding the camera's own shutter button.
 private struct ShutterButton: View {
     @EnvironmentObject var model: AppModel
+    @State private var down = false
 
     var body: some View {
-        Button {
-            Task { await model.shutter() }
-        } label: {
-            ZStack {
-                Circle().strokeBorder(.white, lineWidth: 5).frame(width: 84, height: 84)
+        face
+            .scaleEffect(down || model.shutterHeld ? 0.92 : 1)
+            .opacity(model.session == nil ? 0.4 : 1)
+            .contentShape(Circle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in
+                        guard !down, model.session != nil else { return }
+                        down = true
+                        if model.captureMode == .photo { model.shutterDown() }
+                    }
+                    .onEnded { _ in
+                        guard down else { return }
+                        down = false
+                        if model.captureMode == .photo {
+                            model.shutterUp()
+                        } else {
+                            Task { await model.shutter() }
+                        }
+                    }
+            )
+            .accessibilityElement()
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(model.captureMode == .photo ? "Chụp, giữ để chụp liên tiếp" : (model.isRecording ? "Dừng quay" : "Quay"))
+            .accessibilityAction {
                 if model.captureMode == .photo {
-                    Circle().fill(.white).frame(width: 66, height: 66)
+                    model.shutterDown()
+                    model.shutterUp()
                 } else {
-                    Circle().fill(.white).frame(width: 66, height: 66)
-                    RoundedRectangle(cornerRadius: model.isRecording ? 5 : 15)
-                        .fill(.red)
-                        .frame(width: 30, height: 30)
-                        .animation(.easeInOut(duration: 0.2), value: model.isRecording)
+                    Task { await model.shutter() }
                 }
             }
+    }
+
+    private var face: some View {
+        ZStack {
+            Circle().strokeBorder(model.shutterHeld ? Color.red : Color.white, lineWidth: 5).frame(width: 84, height: 84)
+            Circle().fill(.white).frame(width: 66, height: 66)
+            if model.captureMode == .video {
+                RoundedRectangle(cornerRadius: model.isRecording ? 5 : 15)
+                    .fill(.red)
+                    .frame(width: 30, height: 30)
+                    .animation(.easeInOut(duration: 0.2), value: model.isRecording)
+            }
         }
-        .buttonStyle(ShutterPressStyle())
-        .disabled(model.session == nil)
-        .accessibilityLabel(model.captureMode == .photo ? "Chụp" : (model.isRecording ? "Dừng quay" : "Quay"))
     }
 }
 
-private struct ShutterPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.scaleEffect(configuration.isPressed ? 0.92 : 1)
-    }
-}
 
 /// Switch between photo and video like Canon's slider with camera and movie icons.
 private struct PhotoVideoSwitch: View {
@@ -1011,7 +1035,11 @@ struct CaptureSettingsSheet: View {
                     Picker("Lưới bố cục", selection: $model.grid) {
                         ForEach(GridStyle.allCases) { Text($0.rawValue).tag($0) }
                     }
-                    Toggle("Thước cân bằng", isOn: $model.showLevel)
+                    Picker("Live view hiện trên", selection: $model.liveOutput) {
+                        Text("Điện thoại").tag(CanonEVFOutput.host)
+                        Text("Máy ảnh").tag(CanonEVFOutput.camera)
+                        Text("Cả hai").tag(CanonEVFOutput.both)
+                    }
                     Toggle("Thông số trên live view", isOn: $model.showInfoOverlay)
                 }
                 Section {
@@ -1033,7 +1061,7 @@ struct CaptureSettingsSheet: View {
                 Section {
                     NavigationLink("Nhật ký chẩn đoán") { DiagnosticsView() }
                 } footer: {
-                    Text("Thước cân bằng hiện dùng cảm biến của iPhone, nên đúng khi điện thoại gắn trên máy ảnh. Khi bật, app cũng xin máy ảnh gửi dữ liệu cân bằng của nó và ghi vào nhật ký để giải mã ở bản sau.")
+                    Text("Chọn Cả hai để vẫn dùng nút và vòng xoay trên máy ảnh trong khi xem live view trên điện thoại; thay đổi trên máy ảnh sẽ hiện lại trong app.")
                 }
             }
             .navigationTitle("Cài đặt chụp")

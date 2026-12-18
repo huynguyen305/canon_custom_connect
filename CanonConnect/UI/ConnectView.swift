@@ -53,11 +53,33 @@ struct ConnectView: View {
 
 /// Shows the in-app diagnostic log and lets the user share it as a text file.
 struct DiagnosticsView: View {
+    @EnvironmentObject var model: AppModel
     @State private var text = DebugLog.snapshot()
     @State private var fileURL: URL?
+    @State private var sampling = false
 
     var body: some View {
         ScrollView {
+            if let s = model.session {
+                VStack(alignment: .leading, spacing: 6) {
+                    Button {
+                        sampling = true
+                        Task {
+                            if !s.isLiveViewOn { await s.setLiveOutput(.both) }
+                            await s.captureLevelSample()
+                            sampling = false
+                            refresh()
+                        }
+                    } label: {
+                        Label(sampling ? "Đang ghi… nghiêng máy ảnh qua lại" : "Ghi dữ liệu cân bằng của máy ảnh (20 giây)",
+                              systemImage: "level")
+                    }
+                    .disabled(sampling)
+                    Text("Bấm, rồi trong 20 giây nghiêng máy ảnh sang trái, sang phải, chúc xuống và ngóc lên. Xong thì chia sẻ nhật ký để giải mã dữ liệu cân bằng của Canon.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .padding(8)
+            }
             Text(text.isEmpty ? "Chưa có gì. Kết nối máy ảnh và dùng thử vài chức năng." : text)
                 .font(.system(size: 10, design: .monospaced))
                 .textSelection(.enabled)

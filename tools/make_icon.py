@@ -1,5 +1,5 @@
 """Generates the original app icon (1024x1024) for CanonConnect.
-Design: dark rounded field, a lens ring and a six-blade aperture in warm amber,
+Design: dark rounded field, a lens ring and a six-blade aperture in Canon-style red,
 with a small cable plug mark below the aperture (wired tethering)."""
 import math, sys
 from PIL import Image, ImageDraw, ImageFilter
@@ -24,7 +24,7 @@ r2 = int(R * 0.92)
 d.ellipse([cx - r2, cy - r2, cx + r2, cy + r2], fill=(18, 20, 24))
 # accent thin ring
 r3 = int(R * 0.86)
-d.ellipse([cx - r3, cy - r3, cx + r3, cy + r3], outline=(242, 166, 60), width=int(W * 0.012))
+d.ellipse([cx - r3, cy - r3, cx + r3, cy + r3], outline=(230, 30, 36), width=int(W * 0.012))
 # aperture blades
 rb = int(R * 0.80)
 hole = rb * 0.36
@@ -32,7 +32,7 @@ blades = Image.new("RGB", (W, W), (18, 20, 24))
 bd = ImageDraw.Draw(blades)
 rx = rb * 1.25  # draw past the circle, then clip to it
 n = 6
-amber1, amber2 = (250, 190, 90), (214, 120, 40)
+amber1, amber2 = (238, 40, 44), (150, 0, 8)
 for i in range(n):
     a0 = 2 * math.pi * i / n
     a1 = 2 * math.pi * (i + 1) / n
@@ -52,7 +52,7 @@ d = ImageDraw.Draw(img)
 h = int(hole * 0.98)
 d.ellipse([cx - h, cy - h, cx + h, cy + h], fill=(12, 14, 18))
 g = int(h * 0.35)
-d.ellipse([cx - h * 0.45 - g / 2, cy - h * 0.45 - g / 2, cx - h * 0.45 + g / 2, cy - h * 0.45 + g / 2], fill=(90, 150, 200))
+d.ellipse([cx - h * 0.45 - g / 2, cy - h * 0.45 - g / 2, cx - h * 0.45 + g / 2, cy - h * 0.45 + g / 2], fill=(255, 235, 235))
 # cable plug mark below
 py = int(W * 0.86)
 pw, ph = int(W * 0.13), int(W * 0.05)

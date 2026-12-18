@@ -30,9 +30,16 @@ EOS RP ──USB-C──> ImageCaptureCore (ICCameraDevice.requestSendPTPCommand
 
 Mọi lệnh và phản hồi được ghi vào `DebugLog`, một bộ đệm vòng 3000 dòng trong app. Màn Nhật ký chẩn đoán cho xem và chia sẻ file log ngay trên iPhone.
 
-### Thước cân bằng
+### Thước cân bằng (đã bỏ ở v0.4)
 
-`LevelMonitor` đọc vector trọng lực từ CoreMotion 30 lần mỗi giây. `LevelMath` (EOSCore, có unit test) đổi vector đó thành góc nghiêng ngang (roll) và góc ngóc/cúi (pitch) theo hướng màn hình đang xoay. Vì đây là cảm biến của iPhone nên chỉ đúng khi iPhone gắn trên máy ảnh. Song song, app gửi `SetRequestRollingPitchingLevel` (0x913E) và ghi lại mọi khối dữ liệu live view có loại khác JPEG để tìm dữ liệu cân bằng của chính máy ảnh.
+Bản v0.3 dùng cảm biến của iPhone, không đúng khi iPhone cầm tay, nên v0.4 bỏ khỏi giao diện. Máy ảnh có lệnh `SetRequestRollingPitchingLevel` (0x913E) nhưng Canon không công bố dữ liệu trả về và libgphoto2 chưa giải mã. Nút "Ghi dữ liệu cân bằng của máy ảnh" trong Nhật ký chẩn đoán bật lệnh này 20 giây và ghi mọi dữ liệu lạ vào log, để thử giải mã khi có mẫu thật.
+
+### Live view, nút chụp và AF (v0.4)
+
+- `evfOutputDevice` (0xD1B0): 1 máy ảnh, 2 điện thoại, 3 cả hai. Chế độ "Cả hai" giữ màn hình máy sáng nên nút trên máy vẫn dùng được; mọi thay đổi từ máy về qua sự kiện đổi thông số như thường.
+- Nút chụp: chạm xuống gửi `RemoteReleaseOn(3)` (nhấn hết), thả tay gửi `RemoteReleaseOff(3)`. Ở chế độ chụp liên tiếp, máy chụp liên tục trong lúc giữ.
+- Pin: `BatteryPower` (0xD111) là mã mức (0 thấp, 5 25%, 1 50%, 4 75%, 2 100%), nên app hiện theo vạch thay vì số phần trăm.
+- AF: `FocusMode` (0xD108) cho One Shot hoặc Servo, `LvAfSystem` (0xD1BA) cho kiểu AF. Khi máy không gửi danh sách giá trị cho phép, app dùng danh sách dự phòng và để máy từ chối giá trị sai.
 
 ### Phiên Canon
 

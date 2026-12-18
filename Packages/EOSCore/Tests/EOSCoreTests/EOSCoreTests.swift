@@ -232,28 +232,31 @@ final class V03Tests: XCTestCase {
         XCTAssertTrue(LiveViewFrame.chunks(Data([1, 2, 3])).isEmpty)
     }
 
-    func testLevelMath() {
-        let upright = LevelMath.angles(gx: 0, gy: -1, gz: 0, orientation: .portrait)
-        XCTAssertEqual(upright.roll, 0, accuracy: 0.001)
-        XCTAssertEqual(upright.pitch, 0, accuracy: 0.001)
-        // Landscape left: screen up is device -x, so gravity points along +x.
-        let land = LevelMath.angles(gx: 1, gy: 0, gz: 0, orientation: .landscapeLeft)
-        XCTAssertEqual(land.roll, 0, accuracy: 0.001)
-        let landR = LevelMath.angles(gx: -1, gy: 0, gz: 0, orientation: .landscapeRight)
-        XCTAssertEqual(landR.roll, 0, accuracy: 0.001)
-        // Tilted: right side lower gives positive roll.
-        let s = sin(10 * Double.pi / 180), c = cos(10 * Double.pi / 180)
-        let tilted = LevelMath.angles(gx: s, gy: -c, gz: 0, orientation: .portrait)
-        XCTAssertEqual(tilted.roll, 10, accuracy: 0.001)
-        // Back of phone pointing at the ground.
-        XCTAssertEqual(LevelMath.angles(gx: 0, gy: 0, gz: -1, orientation: .portrait).pitch, -90, accuracy: 0.001)
-        XCTAssertTrue(LevelMath.isLevel(0.6))
-        XCTAssertFalse(LevelMath.isLevel(2))
-    }
-
     func testDriveAndStyleLabels() {
         XCTAssertEqual(CanonValues.label(prop: .driveMode, value: 0x04), "Liên tiếp H")
         XCTAssertEqual(CanonValues.label(prop: .pictureStyle, value: 0x81), "Chuẩn")
         XCTAssertEqual(CanonValues.label(prop: .pictureStyle, value: 0x99), "Style 0x99")
+    }
+}
+
+final class V04Tests: XCTestCase {
+    func testBatteryLevelCodes() {
+        XCTAssertEqual(CanonValues.batteryPercent(fromCanon: 2), 100)
+        XCTAssertEqual(CanonValues.batteryPercent(fromCanon: 4), 75)
+        XCTAssertEqual(CanonValues.batteryPercent(fromCanon: 1), 50)
+        XCTAssertEqual(CanonValues.batteryPercent(fromCanon: 5), 25)
+        XCTAssertEqual(CanonValues.batteryPercent(fromCanon: 0), 10)
+        XCTAssertNil(CanonValues.batteryPercent(fromCanon: 3))
+        XCTAssertTrue(CanonValues.isCoarseBattery(4))
+        XCTAssertFalse(CanonValues.isCoarseBattery(80))
+    }
+
+    func testAFAndDrive() {
+        XCTAssertEqual(CanonValues.label(prop: .afMethod, value: 2), "Khuôn mặt + Bám")
+        XCTAssertEqual(CanonValues.label(prop: .afMethod, value: 99), "AF 99")
+        XCTAssertEqual(CanonValues.fallbackOptions(.focusMode), [0, 1])
+        XCTAssertTrue(CanonValues.isContinuousDrive(0x04))
+        XCTAssertFalse(CanonValues.isContinuousDrive(0x00))
+        XCTAssertFalse(CanonValues.isContinuousDrive(0x10))
     }
 }

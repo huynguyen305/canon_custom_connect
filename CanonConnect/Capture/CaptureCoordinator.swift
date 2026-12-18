@@ -72,7 +72,8 @@ final class CaptureCoordinator: ObservableObject {
             try data.write(to: url, options: .atomic)
             items.insert(CapturedItem(id: url.path, url: url, kind: ref.kind, date: Date()), at: 0)
             let secs = Date().timeIntervalSince(started)
-            lastMessage = String(format: "%@ về sau %.1f giây (%.1f MB)", name, secs, Double(data.count) / 1_048_576)
+            // Timing goes to the diagnostic log only; live view stays clear.
+            DebugLog.note(String(format: "%@ arrived after %.1f s (%.1f MB)", name, secs, Double(data.count) / 1_048_576))
 
             let plan = SavePlan.make(kind: ref.kind, mode: looks.saveMode,
                                      styleActive: !looks.selection.isNeutral, saveToPhotos: saveToPhotos)

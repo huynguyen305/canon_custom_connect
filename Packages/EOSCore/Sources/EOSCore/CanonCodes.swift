@@ -102,6 +102,12 @@ public enum CanonProp: UInt32, CaseIterable {
     case autoExposureModeDial = 0xD138
     case evfOutputDevice = 0xD1B0
     case evfMode = 0xD1B1
+    /// Live view AF method (libgphoto2 "LvAfSystem"): face + tracking, zone, 1-point, ...
+    case afMethod = 0xD1BA
+    /// Battery detail block on newer bodies; format unknown, only logged.
+    case batteryInfo = 0xD1A6
+    /// Continuous AF on or off (libgphoto2 "ContinousAFMode").
+    case continuousAF = 0xD1C9
 }
 
 /// Where the camera stores a shot. Values per libgphoto2's "capturetarget" handling;

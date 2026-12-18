@@ -17,8 +17,13 @@ final class CanonEOSSession: ObservableObject {
     @Published private(set) var isLiveViewOn = false
     @Published private(set) var lastError: String?
     @Published private(set) var destination: CanonCaptureDestination = .card
-    /// Camera battery in percent, from ImageCaptureCore (USB) or Canon's BatteryPower property.
+    /// Camera battery in percent. From Canon's BatteryPower level code when the camera sends it
+    /// (coarse: 25/50/75/100), otherwise from ImageCaptureCore.
     @Published var batteryPercent: Int?
+    /// True when the battery value is one of Canon's coarse steps, so the UI shows bars only.
+    @Published private(set) var batteryIsCoarse = false
+    /// Where live view is shown: phone, camera screen, or both.
+    @Published private(set) var liveOutput: CanonEVFOutput = .host
     /// Live view frame size and frames per second, measured on the phone.
     @Published private(set) var liveSize: CGSize = .zero
     @Published private(set) var liveFPS: Double = 0
@@ -97,8 +102,9 @@ final class CanonEOSSession: ObservableObject {
                 values[p] = value
                 if p == .batteryPower {
                     DebugLog.note("BatteryPower raw=\(value)")
-                    if batteryPercent == nil {
-                        batteryPercent = CanonValues.batteryPercent(fromCanon: value)
+                    if let pct = CanonValues.batteryPercent(fromCanon: value) {
+                        batteryPercent = pct
+                        batteryIsCoarse = CanonValues.isCoarseBattery(value)
                     }
                 }
                 if p == .captureDestination, let d = CanonCaptureDestination(rawValue: value) {
@@ -150,6 +156,32 @@ final class CanonEOSSession: ObservableObject {
         }
     }
 
+    /// Presses the shutter fully and keeps it pressed, so the camera shoots a burst in a
+    /// continuous drive mode. Pair with `releaseShutter()`.
+    func pressShutter(autofocus: Bool = true) async -> Bool {
+        do {
+            let (resp, _) = try await transport.execute(
+                PTPOperation(CanonOp.remoteReleaseOn,
+                             [CanonRelease.fullPress, autofocus ? CanonRelease.withAF : CanonRelease.withoutAF]),
+                sending: nil)
+            DebugLog.note("Shutter press -> \(DebugLog.hex(resp.code))")
+            return resp.isOK
+        } catch {
+            lastError = error.localizedDescription
+            return false
+        }
+    }
+
+    func releaseShutter() async {
+        do {
+            let (resp, _) = try await transport.execute(
+                PTPOperation(CanonOp.remoteReleaseOff, [CanonRelease.fullPress]), sending: nil)
+            DebugLog.note("Shutter release -> \(DebugLog.hex(resp.code))")
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
     /// Half press with AF. Returns true when the camera accepted the half press.
     /// Canon answers a failed AF with a non-OK response code on some bodies; this is logged
     /// so the exact codes can be confirmed on the RP.
@@ -180,10 +212,24 @@ final class CanonEOSSession: ObservableObject {
 
     // MARK: Live view
 
+    /// Chooses where live view appears. `.camera` stops streaming to the phone; `.both` keeps the
+    /// camera's own screen on so its buttons and menus can be used while the phone shows live view.
+    func setLiveOutput(_ output: CanonEVFOutput) async {
+        liveOutput = output
+        DebugLog.note("Live view output -> \(output)")
+        if output == .camera {
+            if isLiveViewOn { await stopLiveView() }
+        } else if isLiveViewOn {
+            await set(.evfOutputDevice, output.rawValue)
+        } else {
+            await startLiveView()
+        }
+    }
+
     func startLiveView() async {
-        guard !isLiveViewOn else { return }
+        guard !isLiveViewOn, liveOutput != .camera else { return }
         _ = try? await transport.run(CanonOp.initiateViewfinder)
-        await set(.evfOutputDevice, CanonEVFOutput.host.rawValue)
+        await set(.evfOutputDevice, liveOutput.rawValue)
         isLiveViewOn = true
         liveTask = Task { [weak self] in
             var misses = 0
@@ -240,14 +286,26 @@ final class CanonEOSSession: ObservableObject {
         }
     }
 
-    /// Asks the camera for its electronic level data. The data format is not documented, so for
-    /// now this only makes the camera send it; the app logs whatever new records appear.
-    func requestLevel(_ on: Bool) async {
-        guard on != levelRequested else { return }
-        levelRequested = on
-        if let r = try? await transport.execute(PTPOperation(CanonOp.setRequestRollingPitchingLevel, [on ? 1 : 0]), sending: nil) {
-            DebugLog.note("RequestRollingPitchingLevel \(on ? 1 : 0) -> \(DebugLog.hex(r.response.code))")
+    /// Diagnostic only: asks the camera for its electronic level data for a while and logs every
+    /// live view record and event that arrives, so the format can be worked out from a shared log.
+    /// Canon has not published this format and libgphoto2 does not decode it.
+    func captureLevelSample(seconds: UInt64 = 20) async {
+        levelRequested = true
+        lastChunkLog.removeAll()
+        if let r = try? await transport.execute(PTPOperation(CanonOp.setRequestRollingPitchingLevel, [1]), sending: nil) {
+            DebugLog.note("RequestRollingPitchingLevel 1 -> \(DebugLog.hex(r.response.code))")
         }
+        try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+        if let r = try? await transport.execute(PTPOperation(CanonOp.setRequestRollingPitchingLevel, [0]), sending: nil) {
+            DebugLog.note("RequestRollingPitchingLevel 0 -> \(DebugLog.hex(r.response.code))")
+        }
+        levelRequested = false
+    }
+
+    /// Values offered for a setting: the camera's list, or a fallback when it sent none.
+    func options(for prop: CanonProp) -> [UInt32] {
+        let list = allowed[prop] ?? []
+        return list.isEmpty ? CanonValues.fallbackOptions(prop) : list
     }
 
     /// Live view magnification for manual focus checks: 1x, 5x, 10x.
@@ -265,6 +323,7 @@ final class CanonEOSSession: ObservableObject {
         isLiveViewOn = false
         liveFPS = 0
         zoom = 1
+        frameTimes.removeAll()
         await set(.evfOutputDevice, CanonEVFOutput.camera.rawValue)
         _ = try? await transport.run(CanonOp.terminateViewfinder)
     }

@@ -86,32 +86,3 @@ public enum TouchAF {
         return (UInt32(cx.rounded()), UInt32(cy.rounded()))
     }
 }
-
-
-/// Turns a gravity vector (device axes, in g, as CoreMotion reports it) into roll and pitch in
-/// degrees for the way the screen is held. Roll is the tilt of the horizon (positive when the
-/// right side is lower), pitch is how far the back of the phone points up (+) or down (−).
-public enum LevelMath {
-    public enum Orientation { case portrait, landscapeLeft, landscapeRight, portraitUpsideDown }
-
-    public static func angles(gx: Double, gy: Double, gz: Double, orientation: Orientation) -> (roll: Double, pitch: Double) {
-        // Screen "up" and "right" expressed in device axes (x right, y up in portrait, z out of screen).
-        let up: (Double, Double), right: (Double, Double)
-        switch orientation {
-        case .portrait: up = (0, 1); right = (1, 0)
-        case .portraitUpsideDown: up = (0, -1); right = (-1, 0)
-        case .landscapeLeft: up = (-1, 0); right = (0, 1)
-        case .landscapeRight: up = (1, 0); right = (0, -1)
-        }
-        let gUp = gx * up.0 + gy * up.1
-        let gRight = gx * right.0 + gy * right.1
-        let roll = atan2(gRight, -gUp) * 180 / .pi
-        let pitch = asin(max(-1, min(1, gz))) * 180 / .pi
-        return (roll, pitch)
-    }
-
-    /// Canon shows the level green within about 1 degree.
-    public static func isLevel(_ degrees: Double, tolerance: Double = 1) -> Bool {
-        abs(degrees) <= tolerance
-    }
-}

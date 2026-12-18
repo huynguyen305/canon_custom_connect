@@ -2,7 +2,7 @@
 
 App iOS (SwiftUI) để chụp tethering với Canon EOS RP: chụp xong là ảnh về iPhone ngay, không phải rút thẻ hay chờ Canon Camera Connect.
 
-> **Trạng thái:** v0.3, chỉ kết nối bằng cáp USB-C. Bản v0.1 và v0.2 đã chạy trên EOS RP thật (anh Huy thử ngày 17/12/2026). Bản v0.3 bỏ Wi-Fi và Bluetooth, làm lại màn Chụp theo bố cục app chụp từ xa quen thuộc, thêm thước cân bằng, ảnh mẫu style tự chọn, nhật ký chẩn đoán trong app và logo. Các phần mới của v0.3 **chưa thử trên máy thật**.
+> **Trạng thái:** v0.4, chỉ kết nối bằng cáp USB-C. Bản v0.1 đến v0.3 đã chạy trên EOS RP thật (anh Huy thử tháng 12/2026). Bản v0.4 thêm lựa chọn live view hiện trên điện thoại, máy ảnh hoặc cả hai, servo AF và kiểu AF, chụp liên tiếp bằng cách giữ nút chụp, pin hiện theo vạch như máy ảnh, xem trước ảnh trên thẻ trước khi tải, logo đỏ, và bỏ thước cân bằng. Các phần mới của v0.4 **chưa thử trên máy thật**.
 
 ### Tính năng và mức độ sẵn sàng
 
@@ -12,10 +12,13 @@ App iOS (SwiftUI) để chụp tethering với Canon EOS RP: chụp xong là ả
 | Chụp không cần thẻ, ảnh lưu thẳng vào điện thoại | USB-C | Chạy trên RP (v0.1) | Cần bật "Nhả màn trập không cần thẻ" trên máy |
 | Live view, chỉnh tốc độ, khẩu, ISO, bù sáng, cân bằng trắng | USB-C | Chạy trên RP (v0.1) | v0.3: hàng Tv, Av, ±, ISO và hàng WB, đo sáng, AF, chế độ chụp liên tiếp, Picture Style dưới live view; chạm vào ô để mở vòng xoay giá trị |
 | Màn Chụp dọc và ngang | USB-C | Mới (v0.3), chưa thử | Dọc: live view trên, bảng điều khiển tối bên dưới. Ngang: cột nút trái, live view giữa, bảng điều khiển phải. Có nút phóng to x1/x5/x10, lật gương, nút AF riêng |
-| Thước cân bằng (electronic level) | USB-C | Mới (v0.3), chưa thử | Bật trong Cài đặt của màn Chụp. Hiện góc nghiêng ngang và ngóc lên/cúi xuống, xanh khi cân. Tạm dùng cảm biến của iPhone, nên chỉ đúng khi iPhone gắn cố định trên máy ảnh. App đã gửi lệnh xin dữ liệu cân bằng của máy ảnh (0x913E) và ghi lại dữ liệu lạ để giải mã ở bản sau |
+| Live view hiện trên điện thoại, máy ảnh hoặc cả hai | USB-C | Mới (v0.4), chưa thử | Nút ở thanh trên màn Chụp và trong Cài đặt. "Cả hai" giữ màn hình máy ảnh sáng để vẫn bấm được nút và vòng xoay trên máy; app cập nhật theo giá trị máy báo về |
+| Servo AF và kiểu AF | USB-C | Mới (v0.4), chưa thử | Ô AF chọn One Shot hoặc Servo; ô Kiểu AF chọn Khuôn mặt + Bám, 1 điểm, Vùng, Mở rộng, Điểm nhỏ. Máy từ chối giá trị không hỗ trợ và nhật ký ghi lại |
+| Chụp liên tiếp | USB-C | Mới (v0.4), chưa thử | Đặt chế độ chụp liên tiếp rồi giữ nút chụp trên app; thả tay là dừng |
+| Thước cân bằng | | Đã bỏ (v0.4) | Canon không công bố định dạng dữ liệu cân bằng qua USB và libgphoto2 chưa giải mã được. Còn nút "Ghi dữ liệu cân bằng của máy ảnh" trong Nhật ký chẩn đoán để thử giải mã sau |
 | Khung lấy nét tại điểm chạm | USB-C | Mới (v0.2), chưa thử | Trắng khi đang lấy nét, xanh khi máy nhận lệnh, cam khi lỗi. Màu dựa trên phản hồi của lệnh nửa nút chụp, chưa đọc được vùng AF thật của máy |
-| Thông tin kiểu Canon trên live view | Mọi | Mới (v0.2), chưa thử | Chế độ chụp, AF, đo sáng, số ảnh còn lại, pin, Tv, Av, thang EV, ISO, WB. Pin qua USB lấy từ iOS; mã chế độ chụp cần hiệu chỉnh theo log |
-| Ảnh trên thẻ: nhóm theo ngày, chọn nhiều, chọn cả ngày, nhập hàng loạt | USB-C | Mới (v0.2), chưa thử | Lọc JPEG, RAW, Video. Ảnh nhập được lưu vào Ảnh nếu bật "Lưu vào Ảnh" |
+| Thông tin kiểu Canon trên live view | Mọi | Mới (v0.2), chưa thử | Chế độ chụp, AF, đo sáng, số ảnh còn lại, pin, Tv, Av, thang EV, ISO, WB. v0.4: pin hiện theo vạch vì máy chỉ báo 4 mức qua USB (0xD111); mã chế độ chụp cần hiệu chỉnh theo log |
+| Ảnh trên thẻ: nhóm theo ngày, thu gọn nhóm, xem trước, chọn nhiều, nhập hàng loạt | USB-C | v0.2 chạy trên RP; xem trước mới (v0.4), chưa thử | Chạm vào ảnh để xem trước (đọc ảnh xem trước trong file, chưa lưu gì), vuốt qua lại, nút "Tải về điện thoại" riêng. Nút Thu gọn ở thanh trên, chạm tiêu đề ngày để mở hoặc gập. Lọc JPEG, RAW, Video |
 | Chạm để chụp, chạm để lấy nét | USB-C | Chạy trên RP (v0.1) | |
 | Lưới bố cục: 1/3, tỉ lệ vàng, xoắn ốc, 1:1, 4:5, 16:9 | Mọi | Đã viết | |
 | Style màu trên live view, ảnh mẫu cho từng style | Mọi | Mới (v0.3), chưa thử | Nút "Chọn ảnh mẫu" lấy ảnh từ thư viện Ảnh của anh; mọi ô style được vẽ lại trên ảnh đó. Có sẵn một cảnh do app tự vẽ và tuỳ chọn dùng ảnh vừa chụp. Repo không chứa ảnh của bên thứ ba |
@@ -45,10 +48,9 @@ Không phải Full HD. Video được ghép từ chính các khung hình live vi
 
 ```
 Packages/EOSCore/        Logic thuần, có unit test: PTP container, mã lệnh Canon,
-                         đọc sự kiện, hàng đợi JPEG trước, 540 style và LUT, tính góc cân bằng
+                         đọc sự kiện, hàng đợi JPEG trước, 540 style và LUT
 CanonConnect/Transport/  USB qua ImageCaptureCore, nhật ký chẩn đoán trong app
 CanonConnect/Canon/      Phiên làm việc với EOS: remote mode, poll sự kiện, live view, zoom, chụp
-CanonConnect/Level/      Thước cân bằng từ cảm biến iPhone (CoreMotion)
 CanonConnect/Capture/    Tải ảnh, lưu vào Ảnh, bản style, quay video live view
 CanonConnect/Card/       Duyệt và tải ảnh trên thẻ
 CanonConnect/Editing/    Chỉnh RAW bằng CIRAWFilter
@@ -82,9 +84,10 @@ Cả hai đều dùng tài khoản Apple của anh, nên bước này để anh 
 
 ### Những điều chưa kiểm chứng
 
-- Các phần mới của v0.3 chưa chạy trên máy thật (xem bảng).
+- Các phần mới của v0.4 chưa chạy trên máy thật (xem bảng).
+- Mã kiểu AF (0xD1BA), servo AF (0xD108) và chế độ xuất live view "Cả hai" (0xD1B0 = 3) lấy từ libgphoto2, chưa đối chiếu trên RP.
 - Mã chế độ chụp (0xD105, 0xD138), mã chế độ chụp liên tiếp (0xD106) và Picture Style (0xD110) lấy từ libgphoto2, cần đối chiếu log trên RP.
-- Lệnh zoom live view (0x9158) và lệnh xin dữ liệu cân bằng (0x913E) chưa thử trên RP; định dạng dữ liệu cân bằng của Canon chưa có tài liệu.
+- Lệnh zoom live view (0x9158) chưa thử trên RP. Định dạng dữ liệu cân bằng (0x913E) của Canon chưa có tài liệu nên app không hiển thị thước cân bằng.
 - Màu khung lấy nét dựa trên phản hồi lệnh nửa nút chụp, không phải vùng AF máy ảnh báo về.
 - Chế độ lưu "Cả hai" (thẻ và điện thoại) là thử nghiệm.
 - Tốc độ truyền ở trên là ước tính.

@@ -76,19 +76,46 @@ public enum CanonValues {
         0x23: "Người dùng 3",
     ]
 
-    /// Best-effort battery percentage from Canon's BatteryPower (0xD111).
-    /// The encoding is not documented: values 0...100 are taken as a percentage,
-    /// small level codes are mapped to rough steps. Returns nil when unsure.
+    /// Battery level from Canon's BatteryPower (0xD111). EOS bodies report a level code, not a
+    /// percentage (libgphoto2: 0 = low, 5 = 25%, 1 = 50%, 4 = 75%, 2 = full). Values 6...100 are
+    /// taken as a real percentage in case a body reports one. Returns nil for unknown codes.
     public static func batteryPercent(fromCanon raw: UInt32) -> Int? {
         switch raw {
-        case 0...4:
-            // Seen in libgphoto2 as coarse levels on older bodies (assumption).
-            return [10, 25, 50, 75, 100][Int(raw)]
-        case 5...100:
-            return Int(raw)
-        default:
-            return nil
+        case 0: return 10
+        case 5: return 25
+        case 1: return 50
+        case 4: return 75
+        case 2: return 100
+        case 6...100: return Int(raw)
+        default: return nil
         }
+    }
+
+    /// True when BatteryPower is one of Canon's coarse level codes (no exact percentage).
+    public static func isCoarseBattery(_ raw: UInt32) -> Bool { raw <= 5 }
+
+    /// Live view AF method (0xD1BA), names as on Canon's menus.
+    public static let afMethod: [UInt32: String] = [
+        0: "Nhanh", 1: "1 điểm", 2: "Khuôn mặt + Bám", 3: "Nhiều điểm", 4: "Vùng",
+        5: "Mở rộng (chữ thập)", 6: "Mở rộng (xung quanh)", 7: "Vùng lớn ngang", 8: "Vùng lớn dọc",
+        9: "Catch AF", 10: "Điểm nhỏ (Spot)", 11: "Vùng linh hoạt 1", 12: "Vùng linh hoạt 2",
+        13: "Vùng linh hoạt 3", 14: "Toàn vùng",
+    ]
+
+    /// Values to offer when the camera has not sent its allowed list for a property.
+    /// These are the usual EOS RP choices (assumption); the camera rejects what it does not take.
+    public static func fallbackOptions(_ prop: CanonProp) -> [UInt32] {
+        switch prop {
+        case .focusMode: return [0, 1]
+        case .afMethod: return [2, 4, 1, 5, 6, 10]
+        case .driveMode: return [0, 4, 5, 0x10, 0x11, 7]
+        default: return []
+        }
+    }
+
+    /// Drive modes that shoot a burst while the shutter is held.
+    public static func isContinuousDrive(_ raw: UInt32) -> Bool {
+        [0x01, 0x04, 0x05, 0x12, 0x14].contains(raw)
     }
 
     /// Exposure compensation is a signed byte in 1/8 EV steps (0x03 = +1/3, 0x05 = +2/3, 0x08 = +1).
@@ -125,6 +152,8 @@ public enum CanonValues {
         case .availableShots: return "[\(value)]"
         case .driveMode: return driveMode[value] ?? "Drive \(value)"
         case .pictureStyle: return pictureStyle[value] ?? String(format: "Style 0x%02X", value)
+        case .afMethod: return afMethod[value] ?? "AF \(value)"
+        case .continuousAF: return value == 0 ? "Tắt" : "Bật"
         default: return String(value)
         }
     }

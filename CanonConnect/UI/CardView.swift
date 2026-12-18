@@ -6,6 +6,10 @@ struct CardView: View {
     @EnvironmentObject var card: CardBrowser
     @EnvironmentObject var captures: CaptureCoordinator
     @State private var selecting = false
+    /// Days the user folded away. Folded days show only their header.
+    @State private var collapsed: Set<String> = []
+    /// The photo open in the viewer. Opening a photo downloads nothing.
+    @State private var viewing: CardBrowser.Entry?
 
     private let columns = [GridItem(.adaptive(minimum: 96), spacing: 2)]
 
@@ -29,8 +33,10 @@ struct CardView: View {
                 LazyVStack(alignment: .leading, spacing: 12, pinnedViews: [.sectionHeaders]) {
                     ForEach(card.days) { day in
                         Section {
-                            LazyVGrid(columns: columns, spacing: 2) {
-                                ForEach(day.entries) { entry in cell(entry) }
+                            if !collapsed.contains(day.id) {
+                                LazyVGrid(columns: columns, spacing: 2) {
+                                    ForEach(day.entries) { entry in cell(entry) }
+                                }
                             }
                         } header: {
                             header(day)
@@ -44,6 +50,18 @@ struct CardView: View {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button { card.refresh() } label: { Image(systemName: "arrow.clockwise") }
                 }
+                ToolbarItem(placement: .navigationBarLeading) {
+                    let allFolded = !card.days.isEmpty && card.days.allSatisfy { collapsed.contains($0.id) }
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            collapsed = allFolded ? [] : Set(card.days.map(\.id))
+                        }
+                    } label: {
+                        Label(allFolded ? "Mở tất cả" : "Thu gọn",
+                              systemImage: allFolded ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
+                    }
+                    .disabled(card.days.isEmpty)
+                }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(selecting ? "Xong" : "Chọn") {
                         selecting.toggle()
@@ -53,16 +71,35 @@ struct CardView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) { importBar }
+            .fullScreenCover(item: $viewing) { entry in
+                CardPhotoViewer(entries: card.days.flatMap(\.entries), startID: entry.id)
+                    .environmentObject(card)
+                    .environmentObject(captures)
+            }
         }
     }
 
     private func header(_ day: CardBrowser.Day) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(day.date.map { Self.dayFormatter.string(from: $0) } ?? "Không rõ ngày")
-                    .font(.headline)
-                Text("\(day.entries.count) tệp").font(.caption).foregroundStyle(.secondary)
+        let folded = collapsed.contains(day.id)
+        return HStack {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    if folded { collapsed.remove(day.id) } else { collapsed.insert(day.id) }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.bold))
+                        .rotationEffect(.degrees(folded ? 0 : 90))
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(day.date.map { Self.dayFormatter.string(from: $0) } ?? "Không rõ ngày")
+                            .font(.headline)
+                        Text("\(day.entries.count) tệp").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             Spacer()
             if selecting {
                 Button(card.isWholeDaySelected(day) ? "Bỏ chọn" : "Chọn cả ngày") { card.toggleDay(day) }
@@ -80,7 +117,7 @@ struct CardView: View {
             if selecting {
                 card.toggle(entry)
             } else {
-                card.download(entry) { url in await captures.importDownloaded(url: url) }
+                viewing = entry
             }
         } label: {
             ZStack {
@@ -150,6 +187,131 @@ struct CardView: View {
         let f = DateFormatter()
         f.locale = Locale(identifier: "vi_VN")
         f.dateFormat = "EEEE, d MMMM yyyy"
+        return f
+    }()
+}
+
+/// Full-screen viewer for photos on the card. Swipe between photos; nothing is saved to the
+/// phone until the user taps the download button.
+struct CardPhotoViewer: View {
+    @EnvironmentObject var card: CardBrowser
+    @EnvironmentObject var captures: CaptureCoordinator
+    @Environment(\.dismiss) private var dismiss
+
+    let entries: [CardBrowser.Entry]
+    @State private var current: ObjectIdentifier
+
+    init(entries: [CardBrowser.Entry], startID: ObjectIdentifier) {
+        self.entries = entries
+        _current = State(initialValue: startID)
+    }
+
+    private var entry: CardBrowser.Entry? { entries.first { $0.id == current } }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            TabView(selection: $current) {
+                ForEach(entries) { e in
+                    page(e).tag(e.id)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .ignoresSafeArea()
+        }
+        .overlay(alignment: .top) { topBar }
+        .overlay(alignment: .bottom) { bottomBar }
+        .onAppear { preload() }
+        .onChange(of: current) { _ in preload() }
+        .onDisappear { card.dropPreviews(except: []) }
+        .statusBarHidden()
+    }
+
+    private func page(_ e: CardBrowser.Entry) -> some View {
+        ZStack {
+            if let image = card.previews[e.id] ?? card.thumbnails[e.id] {
+                Image(uiImage: image).resizable().scaledToFit()
+            }
+            if card.previews[e.id] == nil && e.kind != .video {
+                ProgressView().tint(.white)
+            }
+            if e.kind == .video {
+                Label("Video: tải về để xem", systemImage: "video")
+                    .font(.footnote).foregroundStyle(.white)
+                    .padding(8).background(.black.opacity(0.6), in: Capsule())
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var topBar: some View {
+        HStack {
+            Button { dismiss() } label: {
+                Image(systemName: "xmark").font(.headline).foregroundStyle(.white)
+                    .frame(width: 40, height: 40).background(.black.opacity(0.5), in: Circle())
+            }
+            Spacer()
+            if let entry {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(entry.name).font(.subheadline.weight(.semibold))
+                    Text(details(entry)).font(.caption).foregroundStyle(.white.opacity(0.7))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+            }
+        }
+        .padding()
+    }
+
+    @ViewBuilder
+    private var bottomBar: some View {
+        if let entry {
+            let busy = card.downloading.contains(entry.id)
+            let done = card.imported.contains(entry.name)
+            HStack {
+                if let i = entries.firstIndex(where: { $0.id == entry.id }) {
+                    Text("\(i + 1)/\(entries.count)").font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
+                }
+                Spacer()
+                Button {
+                    card.download(entry) { url in await captures.importDownloaded(url: url) }
+                } label: {
+                    if busy {
+                        ProgressView().tint(.white)
+                    } else {
+                        Label(done ? "Tải lại" : "Tải về điện thoại",
+                              systemImage: done ? "checkmark.circle" : "square.and.arrow.down")
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(busy)
+            }
+            .padding()
+            .background(.black.opacity(0.5))
+        }
+    }
+
+    private func details(_ e: CardBrowser.Entry) -> String {
+        var parts: [String] = []
+        if let d = e.date { parts.append(Self.time.string(from: d)) }
+        parts.append(ByteCountFormatter.string(fromByteCount: e.size, countStyle: .file))
+        if e.kind == .raw { parts.append("RAW") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// Loads the current photo and its neighbours, and frees the rest.
+    private func preload() {
+        guard let i = entries.firstIndex(where: { $0.id == current }) else { return }
+        let near = entries[max(0, i - 1)...min(entries.count - 1, i + 1)]
+        near.forEach { card.loadPreview($0) }
+        card.dropPreviews(except: Set(near.map(\.id)))
+    }
+
+    static let time: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "vi_VN")
+        f.dateFormat = "HH:mm, d/M/yyyy"
         return f
     }()
 }

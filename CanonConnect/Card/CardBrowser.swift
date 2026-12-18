@@ -67,6 +67,7 @@ final class CardBrowser: ObservableObject {
         camera = nil
         entries = []
         thumbnails = [:]
+        previews = [:]
         selected = []
         progress = nil
     }
@@ -85,6 +86,30 @@ final class CardBrowser: ObservableObject {
             guard let data, let image = UIImage(data: data) else { return }
             Task { @MainActor in self?.thumbnails[entry.id] = image }
         }
+    }
+
+    /// Larger preview for the viewer, read from the camera without saving anything to the phone.
+    /// Uses the image's embedded preview, so it is quick even for RAW files.
+    @Published private(set) var previews: [ObjectIdentifier: UIImage] = [:]
+
+    func loadPreview(_ entry: Entry) {
+        guard previews[entry.id] == nil, entry.kind != .video else { return }
+        loadThumbnail(entry)
+        let options: [ICCameraItemThumbnailOption: Any] = [.imageSourceThumbnailMaxPixelSize: 2048]
+        entry.file.requestThumbnailData(options: options) { [weak self] data, error in
+            Task { @MainActor in
+                if let data, let image = UIImage(data: data) {
+                    self?.previews[entry.id] = image
+                } else if let error {
+                    DebugLog.note("Preview \(entry.name) failed: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    /// Keeps memory in check when the viewer moves on.
+    func dropPreviews(except keep: Set<ObjectIdentifier>) {
+        previews = previews.filter { keep.contains($0.key) }
     }
 
     // MARK: Selection

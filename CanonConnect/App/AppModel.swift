@@ -46,12 +46,17 @@ final class AppModel: ObservableObject {
     @Published private(set) var focusMark: FocusMark?
     /// Flip live view left to right (display only), like Canon's mirror button.
     @Published var mirrorLiveView = false
-    @Published var showLevel = UserDefaults.standard.bool(forKey: "ui.showLevel") {
+    /// Where live view is shown: 2 = phone, 1 = camera screen, 3 = both. Remembered.
+    @Published var liveOutput: CanonEVFOutput =
+        CanonEVFOutput(rawValue: UInt32(UserDefaults.standard.integer(forKey: "ui.liveOutput"))) ?? .host {
         didSet {
-            UserDefaults.standard.set(showLevel, forKey: "ui.showLevel")
-            updateLevel()
+            UserDefaults.standard.set(Int(liveOutput.rawValue), forKey: "ui.liveOutput")
+            if liveOutput == .camera { liveImage = nil }
+            if let s = session { let o = liveOutput; Task { await s.setLiveOutput(o) } }
         }
     }
+    /// Running burst: the shutter is held down on the camera.
+    @Published private(set) var shutterHeld = false
     /// Shooting info drawn on top of live view (the panel below already shows it).
     @Published var showInfoOverlay = UserDefaults.standard.bool(forKey: "ui.showInfoOverlay") {
         didSet { UserDefaults.standard.set(showInfoOverlay, forKey: "ui.showInfoOverlay") }
@@ -59,13 +64,13 @@ final class AppModel: ObservableObject {
 
     let looks = LookStore()
     let card = CardBrowser()
-    let level = LevelMonitor()
     lazy var captures = CaptureCoordinator(looks: looks)
 
     private let usb = USBCameraLink()
     private let recorder = LiveViewRecorder()
     private let ciContext = CIContext()
     private var batteryTask: Task<Void, Never>?
+    private var pressTask: Task<Bool, Never>?
 
     init() {
         usb.onStatus = { [weak self] text in Task { @MainActor in self?.status = text } }
@@ -94,15 +99,19 @@ final class AppModel: ObservableObject {
         _ = await PhotoSaver.ensureAccess()
         await s.start()
         startBatteryPolling(s)
-        updateLevel()
     }
 
     private func startBatteryPolling(_ s: CanonEOSSession) {
         batteryTask?.cancel()
         guard let usb = s.transport as? USBPTPTransport else { return }
         batteryTask = Task { [weak s] in
+            var logged: Int?
             while !Task.isCancelled {
-                if let level = usb.batteryLevel { s?.batteryPercent = level }
+                if let level = usb.batteryLevel {
+                    if level != logged { DebugLog.note("iOS battery level \(level)"); logged = level }
+                    // Canon's own BatteryPower wins once the camera has sent it.
+                    if s?.values[.batteryPower] == nil { s?.batteryPercent = level }
+                }
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
             }
         }
@@ -119,14 +128,6 @@ final class AppModel: ObservableObject {
         status = message
     }
 
-    /// Starts the phone sensors and asks the camera for its level data while the level is shown.
-    func updateLevel() {
-        if showLevel { level.start() } else { level.stop() }
-        if let s = session {
-            let on = showLevel
-            Task { await s.requestLevel(on) }
-        }
-    }
 
     // MARK: Live view
 
@@ -200,7 +201,25 @@ final class AppModel: ObservableObject {
         if focusMark?.id == mark.id { focusMark = nil }
     }
 
-    /// Main button: takes a photo, or starts/stops a live view recording in video mode.
+    /// Finger down on the shutter in photo mode: full press, held until `shutterUp()`.
+    /// In a continuous drive mode the camera keeps shooting while the finger stays down.
+    func shutterDown() {
+        guard let s = session, captureMode == .photo, pressTask == nil else { return }
+        shutterHeld = true
+        pressTask = Task { await s.pressShutter() }
+    }
+
+    func shutterUp() {
+        guard let s = session, let press = pressTask else { return }
+        Task {
+            _ = await press.value
+            await s.releaseShutter()
+            pressTask = nil
+            shutterHeld = false
+        }
+    }
+
+    /// Main button in video mode: starts or stops a live view recording.
     func shutter() async {
         guard let s = session else { return }
         switch captureMode {
