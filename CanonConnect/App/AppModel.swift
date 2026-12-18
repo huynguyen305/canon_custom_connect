@@ -62,6 +62,18 @@ final class AppModel: ObservableObject {
         didSet { UserDefaults.standard.set(showInfoOverlay, forKey: "ui.showInfoOverlay") }
     }
 
+    /// Camera address on Wi-Fi (EOS Utility mode). Remembered between launches.
+    @Published var wifiHost = UserDefaults.standard.string(forKey: "wifi.host") ?? ""
+    @Published private(set) var wifiBusy = false
+    /// "12/253" while the subnet is being searched.
+    @Published private(set) var wifiProgress: String?
+    /// Show the camera's own electronic level on live view, when the camera sends it.
+    @Published var showCameraLevel = UserDefaults.standard.object(forKey: "ui.showCameraLevel") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showCameraLevel, forKey: "ui.showCameraLevel") }
+    }
+
+    var isWiFi: Bool { session?.transport.kind == .wifi }
+
     let looks = LookStore()
     let card = CardBrowser()
     lazy var captures = CaptureCoordinator(looks: looks)
@@ -75,7 +87,12 @@ final class AppModel: ObservableObject {
     init() {
         usb.onStatus = { [weak self] text in Task { @MainActor in self?.status = text } }
         usb.onCameraReady = { [weak self] cam in Task { @MainActor in await self?.cameraReady(cam) } }
-        usb.onCameraGone = { [weak self] in Task { @MainActor in self?.disconnect(message: "Đã rút cáp") } }
+        usb.onCameraGone = { [weak self] in
+            Task { @MainActor in
+                guard let self, !self.isWiFi else { return }
+                self.disconnect(message: "Đã rút cáp")
+            }
+        }
         usb.onCatalogChanged = { [weak self] _ in Task { @MainActor in self?.card.refresh() } }
     }
 
@@ -85,7 +102,76 @@ final class AppModel: ObservableObject {
         usb.start()
     }
 
+    // MARK: Wi-Fi (EOS Utility mode, PTP/IP)
+
+    /// Searches the phone's Wi-Fi network for the camera, then connects.
+    func findCameraOnWiFi() async {
+        guard !wifiBusy else { return }
+        guard let ip = WiFiFinder.localIPv4() else {
+            status = "Điện thoại chưa vào Wi-Fi. Vào Cài đặt > Wi-Fi, chọn mạng của máy ảnh rồi thử lại."
+            return
+        }
+        wifiBusy = true
+        status = "Đang tìm máy ảnh trên mạng \(ip)…"
+        DebugLog.note("Wi-Fi: phone is \(ip), searching")
+        let saved = wifiHost.isEmpty ? nil : wifiHost
+        let found = await WiFiFinder.find(near: ip, preferring: saved) { done, total in
+            Task { @MainActor [weak self] in self?.wifiProgress = "\(done)/\(total)" }
+        }
+        wifiProgress = nil
+        wifiBusy = false
+        guard let found else {
+            status = "Không thấy máy ảnh. Kiểm tra máy ảnh đang ở màn hình chờ kết nối EOS Utility và điện thoại đã vào đúng Wi-Fi."
+            return
+        }
+        wifiHost = found.host
+        await connectWiFi()
+    }
+
+    /// Connects to `wifiHost`: discovery first (the camera ignores a bare PTP/IP request), then pairing.
+    func connectWiFi() async {
+        let host = wifiHost.trimmingCharacters(in: .whitespaces)
+        guard !host.isEmpty, !wifiBusy else { return }
+        if session != nil { disconnect() }
+        UserDefaults.standard.set(host, forKey: "wifi.host")
+        wifiBusy = true
+        defer { wifiBusy = false }
+        let t = PTPIPTransport(host: host)
+        status = "Đang hỏi máy ảnh ở \(host)…"
+        do {
+            let d = try await t.discover()
+            switch d.mode {
+            case .eosUtility: break
+            case .ccapi:
+                status = "Máy ảnh ở \(host) đang bật CCAPI, không phải EOS Utility. Vẫn thử kết nối…"
+            case .other:
+                status = "Máy ảnh ở \(host) chưa ở chế độ Remote control (EOS Utility). Vẫn thử kết nối…"
+            }
+        } catch {
+            // Some bodies may not answer the description request; the pairing step still decides.
+            DebugLog.note("Wi-Fi: discovery failed: \(error)")
+        }
+        status = "Nếu máy ảnh hỏi ghép đôi, bấm OK trên máy ảnh (chờ tối đa 60 giây)…"
+        do {
+            try await t.connect(pairingWait: 60)
+        } catch {
+            t.close()
+            DebugLog.note("Wi-Fi: connect failed: \(error)")
+            status = "Kết nối Wi-Fi không thành công: \(error.localizedDescription)"
+            return
+        }
+        card.detach()
+        await begin(with: t)
+    }
+
+    /// Forgets this phone's pairing identity so the camera asks again on the next connection.
+    func forgetWiFiPairing() {
+        PTPIPTransport.resetIdentity()
+        status = "Đã quên ghép đôi. Lần kết nối sau máy ảnh sẽ hỏi lại; nên xoá thiết bị cũ trong menu Wi-Fi của máy ảnh."
+    }
+
     private func cameraReady(_ cam: ICCameraDevice) async {
+        if isWiFi { disconnect(message: "Chuyển sang cáp USB-C") }
         card.attach(cam)
         await begin(with: USBPTPTransport(camera: cam))
     }

@@ -335,6 +335,7 @@ struct LiveViewPane: View {
                 CornerMarks()
                 if let session = model.session {
                     if model.showInfoOverlay { CanonInfoOverlay(session: session) }
+                    if model.showCameraLevel { CameraLevelOverlay(session: session) }
                     if showStatusInside {
                         StatusLine.Inner(session: session)
                             .shadow(color: .black, radius: 1.5)
@@ -421,6 +422,44 @@ private struct RecordingBadge: View {
 
 /// Information laid out like the EOS RP's own live view screen: mode, AF, battery and shots
 /// left on top; shutter, aperture, exposure scale, ISO and white balance along the bottom.
+/// The camera's own electronic level (live view record 0x10). Draws nothing when the camera
+/// does not send it, so it never falls back to the phone's sensors.
+struct CameraLevelOverlay: View {
+    @ObservedObject var session: CanonEOSSession
+
+    var body: some View {
+        if let level = session.cameraLevel {
+            GeometryReader { geo in
+                let w = min(geo.size.width, geo.size.height) * 0.55
+                let color: Color = level.isLevel ? .green : .white
+                ZStack {
+                    // Fixed reference ticks.
+                    HStack {
+                        Rectangle().frame(width: 18, height: 1)
+                        Spacer()
+                        Rectangle().frame(width: 18, height: 1)
+                    }
+                    .frame(width: w + 50)
+                    .foregroundStyle(.white.opacity(0.6))
+                    // Horizon line, turned by the camera's roll and shifted by its pitch.
+                    Rectangle()
+                        .fill(color)
+                        .frame(width: w, height: 2)
+                        .rotationEffect(.degrees(-level.roll))
+                        .offset(y: CGFloat(max(-15, min(15, level.pitch))) * 3)
+                    Text(String(format: "%.1f°", level.roll))
+                        .font(.caption2.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(color)
+                        .offset(y: 18)
+                }
+                .shadow(color: .black.opacity(0.8), radius: 1)
+                .frame(width: geo.size.width, height: geo.size.height)
+            }
+            .allowsHitTesting(false)
+        }
+    }
+}
+
 struct CanonInfoOverlay: View {
     @ObservedObject var session: CanonEOSSession
 
@@ -1031,7 +1070,7 @@ struct CaptureSettingsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Hiển thị") {
+                Section {
                     Picker("Lưới bố cục", selection: $model.grid) {
                         ForEach(GridStyle.allCases) { Text($0.rawValue).tag($0) }
                     }
@@ -1041,6 +1080,11 @@ struct CaptureSettingsSheet: View {
                         Text("Cả hai").tag(CanonEVFOutput.both)
                     }
                     Toggle("Thông số trên live view", isOn: $model.showInfoOverlay)
+                    Toggle("Thước cân bằng của máy ảnh", isOn: $model.showCameraLevel)
+                } header: {
+                    Text("Hiển thị")
+                } footer: {
+                    Text("Thước cân bằng lấy từ cảm biến của máy ảnh, chỉ hiện khi máy ảnh gửi dữ liệu này kèm live view.")
                 }
                 Section {
                     Toggle("Xem trước style trên live view", isOn: $model.previewLook)

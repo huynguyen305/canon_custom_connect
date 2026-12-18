@@ -2,7 +2,7 @@
 
 App iOS (SwiftUI) để chụp tethering với Canon EOS RP: chụp xong là ảnh về iPhone ngay, không phải rút thẻ hay chờ Canon Camera Connect.
 
-> **Trạng thái:** v0.4, chỉ kết nối bằng cáp USB-C. Bản v0.1 đến v0.3 đã chạy trên EOS RP thật (anh Huy thử tháng 12/2026). Bản v0.4 thêm lựa chọn live view hiện trên điện thoại, máy ảnh hoặc cả hai, servo AF và kiểu AF, chụp liên tiếp bằng cách giữ nút chụp, pin hiện theo vạch như máy ảnh, xem trước ảnh trên thẻ trước khi tải, logo đỏ, và bỏ thước cân bằng. Các phần mới của v0.4 **chưa thử trên máy thật**.
+> **Trạng thái:** v0.5. Kết nối bằng cáp USB-C (đã chạy trên EOS RP thật, v0.1 đến v0.4) hoặc Wi-Fi ở chế độ Remote control (EOS Utility) của máy ảnh (mới ở v0.5, **chưa thử trên máy thật**). v0.5 cũng đưa thước cân bằng trở lại, lần này lấy từ cảm biến của máy ảnh qua dữ liệu live view, chỉ hiện khi máy gửi dữ liệu này.
 
 ### Tính năng và mức độ sẵn sàng
 
@@ -15,7 +15,8 @@ App iOS (SwiftUI) để chụp tethering với Canon EOS RP: chụp xong là ả
 | Live view hiện trên điện thoại, máy ảnh hoặc cả hai | USB-C | Mới (v0.4), chưa thử | Nút ở thanh trên màn Chụp và trong Cài đặt. "Cả hai" giữ màn hình máy ảnh sáng để vẫn bấm được nút và vòng xoay trên máy; app cập nhật theo giá trị máy báo về |
 | Servo AF và kiểu AF | USB-C | Mới (v0.4), chưa thử | Ô AF chọn One Shot hoặc Servo; ô Kiểu AF chọn Khuôn mặt + Bám, 1 điểm, Vùng, Mở rộng, Điểm nhỏ. Máy từ chối giá trị không hỗ trợ và nhật ký ghi lại |
 | Chụp liên tiếp | USB-C | Mới (v0.4), chưa thử | Đặt chế độ chụp liên tiếp rồi giữ nút chụp trên app; thả tay là dừng |
-| Thước cân bằng | | Đã bỏ (v0.4) | Canon không công bố định dạng dữ liệu cân bằng qua USB và libgphoto2 chưa giải mã được. Còn nút "Ghi dữ liệu cân bằng của máy ảnh" trong Nhật ký chẩn đoán để thử giải mã sau |
+| Kết nối Wi-Fi (EOS Utility, PTP/IP) | Wi-Fi | Mới (v0.5), chưa thử | Dò máy (SSDP và mô tả UPnP cổng 49152) rồi mới ghép đôi trên cổng 15740, đúng trình tự EOS Utility. Ảnh tự về, live view và chỉnh thông số chạy như cáp nhưng chậm hơn |
+| Thước cân bằng của máy ảnh | Mọi | Mới (v0.5), chưa thử | Đọc khối 0x10 trong dữ liệu live view (nghiêng ngang, chúc ngóc, đơn vị 1/100 độ). Không dùng cảm biến điện thoại. Không hiện gì nếu máy không gửi |
 | Khung lấy nét tại điểm chạm | USB-C | Mới (v0.2), chưa thử | Trắng khi đang lấy nét, xanh khi máy nhận lệnh, cam khi lỗi. Màu dựa trên phản hồi của lệnh nửa nút chụp, chưa đọc được vùng AF thật của máy |
 | Thông tin kiểu Canon trên live view | Mọi | Mới (v0.2), chưa thử | Chế độ chụp, AF, đo sáng, số ảnh còn lại, pin, Tv, Av, thang EV, ISO, WB. v0.4: pin hiện theo vạch vì máy chỉ báo 4 mức qua USB (0xD111); mã chế độ chụp cần hiệu chỉnh theo log |
 | Ảnh trên thẻ: nhóm theo ngày, thu gọn nhóm, xem trước, chọn nhiều, nhập hàng loạt | USB-C | v0.2 chạy trên RP; xem trước mới (v0.4), chưa thử | Chạm vào ảnh để xem trước (đọc ảnh xem trước trong file, chưa lưu gì), vuốt qua lại, nút "Tải về điện thoại" riêng. Nút Thu gọn ở thanh trên, chạm tiêu đề ngày để mở hoặc gập. Lọc JPEG, RAW, Video |
@@ -36,9 +37,13 @@ App iOS (SwiftUI) để chụp tethering với Canon EOS RP: chụp xong là ả
 
 Ước tính chưa đo: JPEG về trong khoảng 0,3 đến 0,5 giây, CR3 khoảng 1 đến 1,5 giây qua USB.
 
-### Vì sao bỏ Wi-Fi và Bluetooth (v0.3)
+### Wi-Fi (v0.5)
 
-Ở v0.2, Wi-Fi không kết nối được với RP và Bluetooth không bật được Wi-Fi của máy, vì bước ghép đôi và lệnh Bluetooth của Canon chưa có tài liệu công khai. Bản v0.3 bỏ hẳn cả hai, cùng quyền mạng cục bộ và quyền Bluetooth, để app gọn và chỉ dùng cáp.
+Bản v0.2 hỏng vì app gửi yêu cầu ghép đôi PTP/IP thẳng vào cổng 15740. Máy Canon bỏ qua yêu cầu đó nếu trước đó không có bước "dò máy" mà EOS Utility luôn làm: gửi SSDP M-SEARCH tìm dịch vụ `ICPO-WFTEOSSystemService` rồi đọc `/upnp/CameraDevDesc.xml` ở cổng 49152 (theo ghi nhận của dự án Groundglass trên EOS R6 Mark III). v0.5 làm đúng trình tự này.
+
+Cách dùng: trên máy ảnh chọn Wi-Fi function > Remote control (EOS Utility) > Easy connection, cho iPhone vào mạng Wi-Fi máy ảnh phát, mở tab Kết nối và bấm Tìm máy ảnh trên Wi-Fi. Lần đầu bấm OK trên máy ảnh để ghép đôi. App giữ cố định mã thiết bị và tên "CanonConnect" để những lần sau máy kết nối lại không hỏi.
+
+Giới hạn: iOS chỉ cho gửi SSDP multicast khi app có quyền đặc biệt của Apple mà Apple ID miễn phí không có, nên app gửi SSDP thẳng (unicast) tới địa chỉ máy ảnh. Nếu RP chỉ chấp nhận multicast thì cách này không đủ. Xem ảnh trên thẻ chỉ chạy qua cáp vì ImageCaptureCore không thấy máy ảnh qua Wi-Fi. RP chỉ có Wi-Fi 2.4 GHz nên live view qua Wi-Fi sẽ chậm hơn cáp (ước tính vài khung hình mỗi giây, chưa đo). Bluetooth không dùng: chế độ EOS Utility không cần Bluetooth. Chế độ Smartphone (Camera Connect) và CCAPI không được hỗ trợ.
 
 ### Video quay từ live view
 
@@ -84,10 +89,12 @@ Cả hai đều dùng tài khoản Apple của anh, nên bước này để anh 
 
 ### Những điều chưa kiểm chứng
 
-- Các phần mới của v0.4 chưa chạy trên máy thật (xem bảng).
+- Các phần mới của v0.4 và v0.5 chưa chạy trên máy thật (xem bảng).
+- Trình tự Wi-Fi lấy từ ghi nhận trên EOS R6 Mark III; RP đời cũ hơn có thể khác, nhất là bước SSDP unicast và chế độ điều khiển từ xa (app thử 5 trước, máy từ chối thì dùng 1).
+- Khối cân bằng 0x10 trong live view được ghi nhận trên R6 Mark III, chưa biết RP có gửi không.
 - Mã kiểu AF (0xD1BA), servo AF (0xD108) và chế độ xuất live view "Cả hai" (0xD1B0 = 3) lấy từ libgphoto2, chưa đối chiếu trên RP.
 - Mã chế độ chụp (0xD105, 0xD138), mã chế độ chụp liên tiếp (0xD106) và Picture Style (0xD110) lấy từ libgphoto2, cần đối chiếu log trên RP.
-- Lệnh zoom live view (0x9158) chưa thử trên RP. Định dạng dữ liệu cân bằng (0x913E) của Canon chưa có tài liệu nên app không hiển thị thước cân bằng.
+- Lệnh zoom live view (0x9158) chưa thử trên RP.
 - Màu khung lấy nét dựa trên phản hồi lệnh nửa nút chụp, không phải vùng AF máy ảnh báo về.
 - Chế độ lưu "Cả hai" (thẻ và điện thoại) là thử nghiệm.
 - Tốc độ truyền ở trên là ước tính.
@@ -96,6 +103,8 @@ Cả hai đều dùng tài khoản Apple của anh, nên bước này để anh 
 
 - Apple: ImageCaptureCore (`ICCameraDevice.requestSendPTPCommand`), danh sách RAW hỗ trợ (support.apple.com/127493)
 - libgphoto2 / libmtp `ptp.h`: mã lệnh và sự kiện Canon EOS
+- CIPA DC-005 (PTP/IP) và dự án mã nguồn mở Groundglass (github.com/akhater/groundglass): trình tự dò máy và ghép đôi Wi-Fi kiểu EOS Utility, khối live view 0x10
+- Apple Developer Forums: quyền multicast `com.apple.developer.networking.multicast`
 - Canon Europe: thông số EOS RP
 
 Picture Style là thương hiệu của Canon. App này không chứa file `.pf2`/`.pf3` nào của Canon hay bên thứ ba.

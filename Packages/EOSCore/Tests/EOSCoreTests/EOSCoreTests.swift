@@ -260,3 +260,47 @@ final class V04Tests: XCTestCase {
         XCTAssertFalse(CanonValues.isContinuousDrive(0x10))
     }
 }
+
+final class WiFiTests: XCTestCase {
+    func testOperationRequestAndResponse() {
+        let req = PTPIP.operationRequest(PTPOperation(0x1002, [1]), transactionID: 0, sendsData: false)
+        XCTAssertEqual([UInt8](req), [22, 0, 0, 0, 6, 0, 0, 0, 1, 0, 0, 0, 0x02, 0x10, 0, 0, 0, 0, 1, 0, 0, 0])
+        var w = ByteWriter()
+        w.u32(14); w.u32(7); w.u16(0x2001); w.u32(5)
+        w.u32(8); w.u32(8)
+        let (packets, consumed) = PTPIP.parsePackets(w.data + Data([1, 2]))
+        XCTAssertEqual(packets.count, 2)
+        XCTAssertEqual(consumed, 22)
+        XCTAssertEqual(PTPIP.parseOperationResponse(packets[0].body), PTPResponse(code: 0x2001, transactionID: 5))
+    }
+
+    func testInitCommandRequest() {
+        let d = PTPIP.initCommandRequest(guid: [UInt8](repeating: 0xAB, count: 16), name: "iPhone")
+        XCTAssertEqual(d.count, 8 + 16 + 14 + 4)
+        XCTAssertEqual(ByteReader(d).u32(at: 0), UInt32(d.count))
+        XCTAssertEqual(ByteReader(d).u32(at: d.count - 4), 0x0001_0000)
+    }
+
+    func testDescriptionParsing() {
+        let xml = Data("""
+        <?xml version="1.0"?><root><device><friendlyName>EOS RP</friendlyName><modelName>Canon EOS RP</modelName>
+        <serviceList><service><serviceType>urn:schemas-canon-com:service:ICPO-WFTEOSSystemService:1</serviceType>
+        </service></serviceList></device></root>
+        """.utf8)
+        XCTAssertTrue(CanonUPnP.descriptionComplete(xml))
+        let d = CanonUPnP.parseDescription(xml)
+        XCTAssertEqual(d.mode, .eosUtility)
+        XCTAssertEqual(d.modelName, "Canon EOS RP")
+        XCTAssertEqual(CanonUPnP.parseDescription(Data("<root><X_accessURL>x</X_accessURL></root>".utf8)).mode, .ccapi)
+        XCTAssertTrue(CanonUPnP.searchRequest().hasSuffix("ICPO-WFTEOSSystemService:1\r\n\r\n"))
+        XCTAssertEqual(SubnetProbe.candidates(forLocalIPv4: "192.168.1.5").count, 253)
+    }
+
+    func testLevelRecord() {
+        var w = ByteWriter()
+        w.u32(16); w.u32(0x0e); w.u32(6000); w.u32(4000)
+        w.u32(24); w.u32(0x10); w.u32(2); w.u32(0); w.u32(2800); w.u32(35900)
+        XCTAssertEqual(LiveViewFrame.level(w.data), CameraLevel(roll: 28, pitch: -1))
+        XCTAssertNil(LiveViewFrame.level(w.data.prefix(16)))
+    }
+}

@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Connection screen. The app connects over a USB-C cable only: wireless modes were removed
-/// in 0.3 because the EOS RP's Wi-Fi pairing could not be made to work reliably.
+/// Connection screen: USB-C cable, or Wi-Fi in the camera's "Remote control (EOS Utility)" mode.
+/// Wi-Fi came back in 0.5 with the discovery step EOS Utility performs before pairing.
 struct ConnectView: View {
     @EnvironmentObject var model: AppModel
+    @State private var showWiFiHelp = false
 
     var body: some View {
         NavigationStack {
@@ -21,6 +22,45 @@ struct ConnectView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 } header: {
                     Text("Cáp USB-C")
+                }
+
+                Section {
+                    Button {
+                        Task { await model.findCameraOnWiFi() }
+                    } label: {
+                        HStack {
+                            Label("Tìm máy ảnh trên Wi-Fi", systemImage: "wifi")
+                            Spacer()
+                            if model.wifiBusy { ProgressView() }
+                            if let p = model.wifiProgress { Text(p).font(.caption).monospacedDigit() }
+                        }
+                    }
+                    .disabled(model.wifiBusy)
+                    HStack {
+                        TextField("Địa chỉ IP máy ảnh", text: $model.wifiHost)
+                            .keyboardType(.decimalPad)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        Button("Kết nối") { Task { await model.connectWiFi() } }
+                            .disabled(model.wifiBusy || model.wifiHost.isEmpty)
+                    }
+                    DisclosureGroup("Cách ghép đôi lần đầu", isExpanded: $showWiFiHelp) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("1. Trên máy ảnh: Menu > Wireless communication settings > Wi-Fi settings > Wi-Fi: Enable.")
+                            Text("2. Chọn Wi-Fi function > Remote control (EOS Utility) > Easy connection (máy ảnh tự phát Wi-Fi).")
+                            Text("3. Máy ảnh hiện tên mạng (SSID) và mật khẩu. Trên iPhone vào Cài đặt > Wi-Fi, chọn mạng đó và nhập mật khẩu.")
+                            Text("4. Quay lại app, bấm Tìm máy ảnh trên Wi-Fi. Lần đầu iOS hỏi quyền mạng cục bộ: chọn Cho phép.")
+                            Text("5. Khi máy ảnh hỏi có kết nối với thiết bị \"\(PTPIPTransport.friendlyName)\" không, bấm OK trên máy ảnh.")
+                            Text("Lần sau chỉ cần chọn lại EOS Utility trên máy ảnh, vào đúng Wi-Fi rồi bấm Kết nối.")
+                        }
+                        .font(.caption)
+                    }
+                    Button("Quên ghép đôi") { model.forgetWiFiPairing() }
+                        .font(.caption)
+                } header: {
+                    Text("Wi-Fi")
+                } footer: {
+                    Text("Qua Wi-Fi ảnh vẫn tự về và live view vẫn chạy nhưng chậm hơn cáp. Xem ảnh trên thẻ chỉ dùng được qua cáp. Không dùng chế độ Smartphone của Camera Connect.")
                 }
 
                 if model.session != nil {

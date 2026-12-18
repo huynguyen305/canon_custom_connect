@@ -192,6 +192,20 @@ public enum LiveViewFrame {
     /// Splits a GetViewFinderData payload into its records (type, payload without the 8-byte
     /// header). Type 1 is the JPEG; other types carry extra data whose meaning is not
     /// documented, which the app logs so it can be decoded later (for example level data).
+    /// The camera's electronic level from a live view reply: record 0x10 holds two words, then roll
+    /// and pitch in hundredths of a degree (0...36000). Found on an EOS R6 Mark III by the
+    /// Groundglass project; nil when the camera does not send the record.
+    public static func level(_ payload: Data) -> CameraLevel? {
+        guard let body = chunks(payload).first(where: { $0.type == 0x10 })?.data else { return nil }
+        let r = ByteReader(body)
+        guard let roll = r.u32(at: 8), let pitch = r.u32(at: 12), roll <= 36000, pitch <= 36000 else { return nil }
+        func degrees(_ v: UInt32) -> Double {
+            let d = Double(v) / 100
+            return d > 180 ? d - 360 : d
+        }
+        return CameraLevel(roll: degrees(roll), pitch: degrees(pitch))
+    }
+
     public static func chunks(_ payload: Data) -> [(type: UInt32, data: Data)] {
         let r = ByteReader(payload)
         var out: [(type: UInt32, data: Data)] = []
@@ -221,4 +235,16 @@ public enum LiveViewFrame {
         }
         return nil
     }
+}
+
+/// Tilt reported by the camera itself, in degrees: roll left/right, pitch up/down.
+public struct CameraLevel: Equatable {
+    public var roll: Double
+    public var pitch: Double
+    public init(roll: Double, pitch: Double) {
+        self.roll = roll
+        self.pitch = pitch
+    }
+    /// Within half a degree, as the camera's own level turns green.
+    public var isLevel: Bool { abs(roll) < 0.5 }
 }

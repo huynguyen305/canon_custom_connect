@@ -24,15 +24,17 @@ EOS RP ──USB-C──> ImageCaptureCore (ICCameraDevice.requestSendPTPCommand
 
 ### Tầng truyền dẫn
 
-`PTPTransport` là một giao thức nhỏ: gửi một lệnh PTP (mã lệnh, tối đa 5 tham số, dữ liệu gửi kèm nếu có) và nhận về mã phản hồi cùng dữ liệu. Từ v0.3 chỉ còn USB; giao thức vẫn giữ để phần logic Canon tách khỏi phần cứng và dễ kiểm thử.
+`PTPTransport` là một giao thức nhỏ: gửi một lệnh PTP (mã lệnh, tối đa 5 tham số, dữ liệu gửi kèm nếu có) và nhận về mã phản hồi cùng dữ liệu. Có hai bản cài đặt: USB và Wi-Fi (từ v0.5). Phần logic Canon không biết mình đi qua đường nào, trừ chế độ điều khiển từ xa (Wi-Fi thử 5 trước).
 
 - **USB:** `ICDeviceBrowser` tìm máy, xin quyền điều khiển (`requestControlAuthorization`) và quyền đọc nội dung, mở phiên, rồi gửi lệnh qua `requestSendPTPCommand`. Có khóa (`AsyncLock`) để mỗi lúc chỉ một giao dịch.
 
+- **Wi-Fi (`PTPIPTransport`):** máy ảnh ở chế độ Remote control (EOS Utility). Trình tự: (1) SSDP M-SEARCH unicast tới máy cổng 1900 và GET `/upnp/CameraDevDesc.xml` cổng 49152 (thiếu bước này máy bỏ qua yêu cầu ghép đôi, nguyên nhân v0.2 hỏng); (2) Init_Command_Request với GUID cố định lưu trong UserDefaults và tên "CanonConnect", chờ tới 60 giây để người dùng bấm OK trên máy; (3) kênh sự kiện Init_Event_Request, tự trả lời Probe_Request; (4) GetDeviceInfo và OpenSession(0x41) với transaction 0. Sau đó mọi lệnh đi qua `execute` như USB, có `AsyncLock`. `WiFiFinder` dò cả mạng con qua cổng 49152 (không đụng cổng 15740), ưu tiên máy tự báo là EOS Utility. Phần phân tích gói và mô tả UPnP nằm trong `EOSCore/PTPIP.swift` và có kiểm thử.
+
 Mọi lệnh và phản hồi được ghi vào `DebugLog`, một bộ đệm vòng 3000 dòng trong app. Màn Nhật ký chẩn đoán cho xem và chia sẻ file log ngay trên iPhone.
 
-### Thước cân bằng (đã bỏ ở v0.4)
+### Thước cân bằng (v0.5)
 
-Bản v0.3 dùng cảm biến của iPhone, không đúng khi iPhone cầm tay, nên v0.4 bỏ khỏi giao diện. Máy ảnh có lệnh `SetRequestRollingPitchingLevel` (0x913E) nhưng Canon không công bố dữ liệu trả về và libgphoto2 chưa giải mã. Nút "Ghi dữ liệu cân bằng của máy ảnh" trong Nhật ký chẩn đoán bật lệnh này 20 giây và ghi mọi dữ liệu lạ vào log, để thử giải mã khi có mẫu thật.
+v0.4 bỏ thước dùng cảm biến iPhone. v0.5 đọc thước của chính máy ảnh: khi mở live view app gửi `SetRequestRollingPitchingLevel` (0x913E) = 1, rồi mỗi khung live view tìm khối loại 0x10; từ byte 8 là góc nghiêng ngang, byte 12 là góc chúc ngóc, đơn vị 1/100 độ (trên 180 là số âm). `LiveViewFrame.level` giải mã, `CanonEOSSession.cameraLevel` phát ra, `CameraLevelOverlay` vẽ. Không có khối thì không vẽ gì.
 
 ### Live view, nút chụp và AF (v0.4)
 

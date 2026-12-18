@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Photos already on the memory card (USB only), grouped by shooting day like the Photos app.
+/// Photos already on the memory card (USB only: ImageCaptureCore does not see Wi-Fi cameras), grouped by shooting day like the Photos app.
 /// Tap "Chọn" to pick photos one by one or a whole day, then import them in one go.
 struct CardView: View {
     @EnvironmentObject var card: CardBrowser
@@ -23,7 +23,7 @@ struct CardView: View {
                 .padding(.horizontal)
 
                 if card.entries.isEmpty {
-                    Text("Cắm cáp USB-C vào máy ảnh để xem ảnh trên thẻ.")
+                    Text("Xem ảnh trên thẻ chỉ dùng được qua cáp USB-C. Khi nối Wi-Fi, ảnh mới chụp vẫn tự về điện thoại.")
                         .font(.footnote).foregroundStyle(.secondary).padding(.top, 40)
                 }
                 if let message = card.message {

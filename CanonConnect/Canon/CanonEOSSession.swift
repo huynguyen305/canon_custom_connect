@@ -21,6 +21,8 @@ final class CanonEOSSession: ObservableObject {
     /// (coarse: 25/50/75/100), otherwise from ImageCaptureCore.
     @Published var batteryPercent: Int?
     /// True when the battery value is one of Canon's coarse steps, so the UI shows bars only.
+    /// The camera's own electronic level, when its live view data carries one (record 0x10).
+    @Published private(set) var cameraLevel: CameraLevel?
     @Published private(set) var batteryIsCoarse = false
     /// Where live view is shown: phone, camera screen, or both.
     @Published private(set) var liveOutput: CanonEVFOutput = .host
@@ -48,7 +50,14 @@ final class CanonEOSSession: ObservableObject {
 
     func start() async {
         do {
-            try await transport.run(CanonOp.setRemoteMode, [1])
+            if transport.kind == .wifi {
+                // EOS Utility sends remote mode 5 over Wi-Fi; some bodies refuse 1 there.
+                if (try? await transport.run(CanonOp.setRemoteMode, [5])) == nil {
+                    try await transport.run(CanonOp.setRemoteMode, [1])
+                }
+            } else {
+                try await transport.run(CanonOp.setRemoteMode, [1])
+            }
             try await transport.run(CanonOp.setEventMode, [1])
             try await pollEvents()
         } catch {
@@ -230,6 +239,11 @@ final class CanonEOSSession: ObservableObject {
         guard !isLiveViewOn, liveOutput != .camera else { return }
         _ = try? await transport.run(CanonOp.initiateViewfinder)
         await set(.evfOutputDevice, liveOutput.rawValue)
+        // Ask for the electronic level so live view data carries record 0x10. Best effort:
+        // some bodies send it anyway, some refuse the request.
+        if let r = try? await transport.execute(PTPOperation(CanonOp.setRequestRollingPitchingLevel, [1]), sending: nil) {
+            DebugLog.note("RequestRollingPitchingLevel 1 -> \(DebugLog.hex(r.response.code))")
+        }
         isLiveViewOn = true
         liveTask = Task { [weak self] in
             var misses = 0
@@ -238,7 +252,11 @@ final class CanonEOSSession: ObservableObject {
                 do {
                     let (resp, data) = try await self.transport.execute(
                         PTPOperation(CanonOp.getViewFinderData, [0x0020_0000]), sending: nil)
-                    if resp.isOK { self.logExtraChunks(data) }
+                    if resp.isOK {
+                        self.logExtraChunks(data)
+                        let level = LiveViewFrame.level(data)
+                        if level != self.cameraLevel { self.cameraLevel = level }
+                    }
                     if resp.isOK, let jpeg = LiveViewFrame.extractJPEG(data), let image = Self.decode(jpeg) {
                         misses = 0
                         self.noteFrame(image)
@@ -324,6 +342,8 @@ final class CanonEOSSession: ObservableObject {
         liveFPS = 0
         zoom = 1
         frameTimes.removeAll()
+        cameraLevel = nil
+        _ = try? await transport.execute(PTPOperation(CanonOp.setRequestRollingPitchingLevel, [0]), sending: nil)
         await set(.evfOutputDevice, CanonEVFOutput.camera.rawValue)
         _ = try? await transport.run(CanonOp.terminateViewfinder)
     }
