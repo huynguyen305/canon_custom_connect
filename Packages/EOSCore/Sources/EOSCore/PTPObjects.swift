@@ -71,12 +71,13 @@ public enum EmbeddedJPEG {
     static func endOfJPEG(_ b: [UInt8], from start: Int) -> Int? {
         var p = start
         let n = b.count
-        while p + 3 < n {
+        while p + 1 < n {
             guard b[p] == 0xFF else { return nil }
             let marker = b[p + 1]
             if marker == 0xD9 { return p + 2 }
             if marker == 0xFF { p += 1; continue }
             if (0xD0...0xD7).contains(marker) || marker == 0x01 { p += 2; continue }
+            guard p + 3 < n else { return nil }
             let len = Int(b[p + 2]) << 8 | Int(b[p + 3])
             guard len >= 2 else { return nil }
             p += 2 + len
