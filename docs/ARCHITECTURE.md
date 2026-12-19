@@ -79,3 +79,14 @@ Photos (iOS confirms, it goes to Recently Deleted). Without read access to Photo
 keeps its own copy, so nothing disappears. "Dọn bản trùng với Ảnh" matches copies left by
 older versions to Photos by shooting time, pixel size and type, using a tiny colour
 signature to tell a styled copy from its original.
+
+## Languages (v0.6)
+
+UI text is written in Vietnamese in the source and passed through `tr()` (App/L10n.swift).
+When English is selected (the default), `tr()` looks the text up in `L10n.en`; values filled in
+at run time are `%@` placeholders. Camera value names and look names come from EOSCore in
+Vietnamese and are translated at display time (`trLabel`, `tr(look.name)`). The language lives
+in UserDefaults (`appLanguage`); changing it in Settings rebuilds the tab view and also sets
+`AppleLanguages`, so iOS permission prompts follow after the app is reopened
+(Resources/en.lproj and vi.lproj hold the InfoPlist strings). To add a string: write
+`tr("…")` and add the English entry to `L10n.en`; a missing entry shows the Vietnamese text.

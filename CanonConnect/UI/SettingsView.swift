@@ -1,14 +1,15 @@
 import SwiftUI
 
-/// Connection screen: USB-C cable, or Wi-Fi in the camera's "Remote control (EOS Utility)" mode.
-/// Wi-Fi came back in 0.5 with the discovery step EOS Utility performs before pairing.
-struct ConnectView: View {
+/// Settings tab: camera connection (USB-C cable, or Wi-Fi in the camera's "Remote control
+/// (EOS Utility)" mode), camera power, the app's language and diagnostics.
+struct SettingsView: View {
     @EnvironmentObject var model: AppModel
+    @AppStorage(L10n.storageKey) private var language = AppLanguage.en.rawValue
 
     var body: some View {
         NavigationStack {
             Form {
-                Section {
+                Section(tr("Kết nối máy ảnh")) {
                     HStack(spacing: 10) {
                         Image(systemName: statusSymbol)
                             .foregroundStyle(model.session != nil ? .green : .secondary)
@@ -17,24 +18,24 @@ struct ConnectView: View {
                     if model.reconnecting {
                         HStack {
                             ProgressView()
-                            Text("Đang chờ máy ảnh bật lại").font(.callout)
+                            Text(tr("Đang chờ máy ảnh bật lại")).font(.callout)
                             Spacer()
-                            Button("Dừng") { model.stopReconnecting() }
+                            Button(tr("Dừng")) { model.stopReconnecting() }
                         }
                     }
                     if model.session != nil {
                         Button(role: .destructive) { Task { await model.disconnectRestoringCamera() } } label: {
-                            Label("Ngắt kết nối", systemImage: "xmark.circle")
+                            Label(tr("Ngắt kết nối"), systemImage: "xmark.circle")
                         }
                     }
                 }
 
                 Section {
                     Button { model.connectUSB() } label: {
-                        Label("Kết nối qua cáp USB-C", systemImage: "cable.connector")
+                        Label(tr("Kết nối qua cáp USB-C"), systemImage: "cable.connector")
                     }
                 } header: {
-                    InfoHeader(title: "Cáp USB-C", info: "Cắm cáp từ cổng USB-C của EOS RP vào iPhone, bật máy ảnh rồi bấm Kết nối. Lần đầu iOS hỏi quyền: chọn Cho phép. Cáp nhanh và ổn định nhất.")
+                    InfoHeader(title: tr("Cáp USB-C"), info: tr("Cắm cáp từ cổng USB-C của EOS RP vào iPhone, bật máy ảnh rồi bấm Kết nối. Lần đầu iOS hỏi quyền: chọn Cho phép. Cáp nhanh và ổn định nhất."))
                 }
 
                 Section {
@@ -42,7 +43,7 @@ struct ConnectView: View {
                         Task { await model.findCameraOnWiFi() }
                     } label: {
                         HStack {
-                            Label("Tìm máy ảnh trên Wi-Fi", systemImage: "wifi")
+                            Label(tr("Tìm máy ảnh trên Wi-Fi"), systemImage: "wifi")
                             Spacer()
                             if model.wifiBusy { ProgressView() }
                             if let p = model.wifiProgress { Text(p).font(.caption).monospacedDigit() }
@@ -50,48 +51,55 @@ struct ConnectView: View {
                     }
                     .disabled(model.wifiBusy)
                     HStack {
-                        TextField("Địa chỉ IP máy ảnh", text: $model.wifiHost)
+                        TextField(tr("Địa chỉ IP máy ảnh"), text: $model.wifiHost)
                             .keyboardType(.decimalPad)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        Button("Kết nối") { Task { await model.connectWiFi() } }
+                        Button(tr("Kết nối")) { Task { await model.connectWiFi() } }
                             .disabled(model.wifiBusy || model.wifiHost.isEmpty)
                     }
-                    Button("Quên ghép đôi", role: .destructive) { model.forgetWiFiPairing() }
+                    Button(tr("Quên ghép đôi"), role: .destructive) { model.forgetWiFiPairing() }
                 } header: {
-                    InfoHeader(title: "Wi-Fi", info: """
-                    Ghép đôi lần đầu:
-                    1. Trên máy ảnh: Menu > Wireless communication settings > Wi-Fi settings > Wi-Fi: Enable.
-                    2. Wi-Fi function > Remote control (EOS Utility) > Easy connection.
-                    3. Trên iPhone vào Cài đặt > Wi-Fi, chọn mạng máy ảnh hiện và nhập mật khẩu.
-                    4. Bấm Tìm máy ảnh trên Wi-Fi. Lần đầu iOS hỏi quyền mạng cục bộ: chọn Cho phép.
-                    5. Máy ảnh hỏi kết nối với "\(PTPIPTransport.friendlyName)": bấm OK.
-
-                    Lần sau chỉ cần chọn lại EOS Utility trên máy ảnh rồi bấm Kết nối. Qua Wi-Fi mọi thứ vẫn chạy nhưng chậm hơn cáp. Không dùng chế độ Smartphone của Camera Connect. Quên ghép đôi khiến máy ảnh hỏi lại ở lần sau.
-                    """)
+                    InfoHeader(title: "Wi-Fi", info: tr("Ghép đôi lần đầu:\n1. Trên máy ảnh: Menu > Wireless communication settings > Wi-Fi settings > Wi-Fi: Enable.\n2. Wi-Fi function > Remote control (EOS Utility) > Easy connection.\n3. Trên iPhone vào Cài đặt > Wi-Fi, chọn mạng máy ảnh hiện và nhập mật khẩu.\n4. Bấm Tìm máy ảnh trên Wi-Fi. Lần đầu iOS hỏi quyền mạng cục bộ: chọn Cho phép.\n5. Máy ảnh hỏi kết nối với \"%@\": bấm OK.\n\nLần sau chỉ cần chọn lại EOS Utility trên máy ảnh rồi bấm Kết nối. Qua Wi-Fi mọi thứ vẫn chạy nhưng chậm hơn cáp. Không dùng chế độ Smartphone của Camera Connect. Quên ghép đôi khiến máy ảnh hỏi lại ở lần sau.", PTPIPTransport.friendlyName))
                 }
 
                 Section {
                     Picker(selection: $model.cameraSleep) {
                         ForEach(CameraSleep.allCases) { Text($0.label).tag($0) }
                     } label: {
-                        Label("Máy ảnh tự tắt", systemImage: "powersleep")
+                        Label(tr("Máy ảnh tự tắt"), systemImage: "powersleep")
                     }
                 } header: {
-                    InfoHeader(title: "Nguồn máy ảnh", info: "Đổi cài đặt tự tắt (Auto power off) của máy ảnh trong lúc nối với app. Bấm Ngắt kết nối thì app trả lại cài đặt cũ; nếu mất kết nối giữa chừng, app trả lại ở lần nối sau khi anh chọn lại \"Theo cài đặt máy ảnh\". Không tự tắt tốn pin hơn.")
+                    InfoHeader(title: tr("Nguồn máy ảnh"), info: tr("Đổi cài đặt tự tắt (Auto power off) của máy ảnh trong lúc nối với app. Bấm Ngắt kết nối thì app trả lại cài đặt cũ; nếu mất kết nối giữa chừng, app trả lại ở lần nối sau khi anh chọn lại \"Theo cài đặt máy ảnh\". Không tự tắt tốn pin hơn."))
+                }
+
+                Section {
+                    Picker(selection: Binding(
+                        get: { AppLanguage(rawValue: language) ?? .en },
+                        set: { lang in
+                            L10n.apply(lang)
+                            language = lang.rawValue
+                            model.languageChanged()
+                        })) {
+                        ForEach(AppLanguage.allCases) { Text($0.label).tag($0) }
+                    } label: {
+                        Label(tr("Ngôn ngữ"), systemImage: "globe")
+                    }
+                } header: {
+                    InfoHeader(title: tr("Ứng dụng"), info: tr("Đổi ngôn ngữ của app. Các hộp thoại của iOS (như hỏi quyền) theo ngôn ngữ mới sau khi mở lại app."))
                 }
 
                 Section {
                     NavigationLink {
                         DiagnosticsView()
                     } label: {
-                        Label("Nhật ký chẩn đoán", systemImage: "doc.text.magnifyingglass")
+                        Label(tr("Nhật ký chẩn đoán"), systemImage: "doc.text.magnifyingglass")
                     }
                 } header: {
-                    InfoHeader(title: "Hỗ trợ", info: "Nhật ký ghi lại lệnh gửi máy ảnh và dữ liệu máy trả về. Khi có lỗi, mở nhật ký và bấm Chia sẻ để gửi file. Mẹo chụp không cần thẻ: trên máy ảnh bật Menu > Nhả màn trập không cần thẻ, rồi ở màn Chụp bấm bánh răng và chọn Lưu ảnh vào Điện thoại.")
+                    InfoHeader(title: tr("Hỗ trợ"), info: tr("Nhật ký ghi lại lệnh gửi máy ảnh và dữ liệu máy trả về. Khi có lỗi, mở nhật ký và bấm Chia sẻ để gửi file. Mẹo chụp không cần thẻ: trên máy ảnh bật Menu > Nhả màn trập không cần thẻ, rồi ở màn Chụp bấm bánh răng và chọn Lưu ảnh vào Điện thoại."))
                 }
             }
-            .navigationTitle("Kết nối")
+            .navigationTitle(tr("Cài đặt"))
         }
     }
 
@@ -120,7 +128,7 @@ struct InfoHeader: View {
                     }
                     .modifier(CompactPopover())
                 }
-                .accessibilityLabel("Giải thích về \(title)")
+                .accessibilityLabel(tr("Giải thích về %@", "\(title)"))
         }
     }
 }
@@ -156,25 +164,25 @@ struct DiagnosticsView: View {
                             refresh()
                         }
                     } label: {
-                        Label(sampling ? "Đang ghi… nghiêng máy ảnh qua lại" : "Ghi dữ liệu cân bằng của máy ảnh (20 giây)",
+                        Label(sampling ? tr("Đang ghi… nghiêng máy ảnh qua lại") : tr("Ghi dữ liệu cân bằng của máy ảnh (20 giây)"),
                               systemImage: "level")
                     }
                     .disabled(sampling)
-                    Text("Bấm, rồi trong 20 giây nghiêng máy ảnh sang trái, sang phải, chúc xuống và ngóc lên. Xong thì chia sẻ nhật ký để giải mã dữ liệu cân bằng của Canon.")
+                    Text(tr("Bấm, rồi trong 20 giây nghiêng máy ảnh sang trái, sang phải, chúc xuống và ngóc lên. Xong thì chia sẻ nhật ký để giải mã dữ liệu cân bằng của Canon."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(8)
             }
-            Text(text.isEmpty ? "Chưa có gì. Kết nối máy ảnh và dùng thử vài chức năng." : text)
+            Text(text.isEmpty ? tr("Chưa có gì. Kết nối máy ảnh và dùng thử vài chức năng.") : text)
                 .font(.system(size: 10, design: .monospaced))
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(8)
         }
-        .navigationTitle("Nhật ký")
+        .navigationTitle(tr("Nhật ký"))
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
-                Button("Làm mới") { refresh() }
+                Button(tr("Làm mới")) { refresh() }
                 if let fileURL {
                     ShareLink(item: fileURL) { Image(systemName: "square.and.arrow.up") }
                 }

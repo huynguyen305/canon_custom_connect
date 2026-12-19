@@ -157,7 +157,7 @@ struct CaptureView: View {
         Button {
             model.selectedTab = .connect
         } label: {
-            Label("Chưa nối máy ảnh. Cắm cáp USB-C rồi mở Kết nối", systemImage: "cable.connector")
+            Label(tr("Chưa nối máy ảnh. Cắm cáp USB-C rồi mở Cài đặt"), systemImage: "cable.connector")
                 .font(.footnote)
                 .multilineTextAlignment(.center)
         }
@@ -166,7 +166,7 @@ struct CaptureView: View {
 
     private func dial(_ session: CanonEOSSession, _ prop: CanonProp) -> some View {
         ValueDial(values: session.options(for: prop), current: session.values[prop],
-                  label: { CanonValues.label(prop: prop, value: $0) },
+                  label: { trLabel(prop: prop, value: $0) },
                   icon: SettingIcon.has(prop) ? { v, on in AnyView(SettingIcon(prop: prop, value: v, highlighted: on)) } : nil) { v in
             Task { await session.set(prop, v) }
         }
@@ -184,7 +184,7 @@ private struct BackButton: View {
                 .frame(width: 44, height: 44)
         }
         .foregroundStyle(.white)
-        .accessibilityLabel("Quay lại")
+        .accessibilityLabel(tr("Quay lại"))
     }
 }
 
@@ -195,9 +195,9 @@ private struct LiveOutputMenu: View {
     var body: some View {
         Menu {
             Picker("Live view", selection: $model.liveOutput) {
-                Label("Trên điện thoại", systemImage: "iphone").tag(CanonEVFOutput.host)
-                Label("Trên máy ảnh", systemImage: "camera").tag(CanonEVFOutput.camera)
-                Label("Cả hai", systemImage: "rectangle.on.rectangle").tag(CanonEVFOutput.both)
+                Label(tr("Trên điện thoại"), systemImage: "iphone").tag(CanonEVFOutput.host)
+                Label(tr("Trên máy ảnh"), systemImage: "camera").tag(CanonEVFOutput.camera)
+                Label(tr("Cả hai"), systemImage: "rectangle.on.rectangle").tag(CanonEVFOutput.both)
             }
         } label: {
             Image(systemName: Self.symbol(model.liveOutput))
@@ -205,7 +205,7 @@ private struct LiveOutputMenu: View {
                 .frame(width: 44, height: 44)
                 .foregroundStyle(.white)
         }
-        .accessibilityLabel("Chọn nơi hiện live view")
+        .accessibilityLabel(tr("Chọn nơi hiện live view"))
     }
 
     static func symbol(_ o: CanonEVFOutput) -> String {
@@ -228,7 +228,7 @@ private struct ZoomButton: View {
         var body: some View {
             Button { Task { await session.cycleZoom() } } label: { ZoomButton.icon(zoom: session.zoom) }
                 .disabled(!session.isLiveViewOn)
-                .accessibilityLabel("Phóng to live view")
+                .accessibilityLabel(tr("Phóng to live view"))
         }
     }
     static func icon(zoom: UInt32) -> some View {
@@ -254,7 +254,7 @@ private struct MirrorButton: View {
                 .frame(width: 44, height: 44)
                 .foregroundStyle(model.mirrorLiveView ? Color.yellow : Color.white)
         }
-        .accessibilityLabel("Lật ngang live view")
+        .accessibilityLabel(tr("Lật ngang live view"))
     }
 }
 
@@ -266,7 +266,7 @@ private struct SettingsButton: View {
                 .frame(width: 44, height: 44)
         }
         .foregroundStyle(.white)
-        .accessibilityLabel("Cài đặt chụp")
+        .accessibilityLabel(tr("Cài đặt chụp"))
     }
 }
 
@@ -330,9 +330,9 @@ struct LiveViewPane: View {
                         } else {
                             Image(systemName: "camera.viewfinder").font(.largeTitle)
                         }
-                        Text(model.reconnecting ? "Máy ảnh đã tắt hoặc mất Wi-Fi.\nĐang chờ máy bật lại để nối tiếp…" :
-                                model.session == nil ? "Chưa kết nối" :
-                                (model.liveOutput == .camera ? "Live view đang hiện trên máy ảnh" : "Đang mở live view…"))
+                        Text(model.reconnecting ? tr("Máy ảnh đã tắt hoặc mất Wi-Fi.\nĐang chờ máy bật lại để nối tiếp…") :
+                                model.session == nil ? tr("Chưa kết nối") :
+                                (model.liveOutput == .camera ? tr("Live view đang hiện trên máy ảnh") : tr("Đang mở live view…")))
                             .font(.caption)
                     }
                     .foregroundStyle(.secondary)
@@ -418,7 +418,7 @@ private struct RecordingBadge: View {
             HStack(spacing: 6) {
                 Circle().fill(.red).frame(width: 9, height: 9)
                 Text(String(format: "%02d:%02d", secs / 60, secs % 60))
-                Text("· \(Int(session.liveSize.width))×\(Int(session.liveSize.height)) · \(Int(session.liveFPS.rounded())) fps")
+                Text(tr("· %@×%@ · %@ fps", "\(Int(session.liveSize.width))", "\(Int(session.liveSize.height))", "\(Int(session.liveFPS.rounded()))"))
                     .foregroundStyle(.white.opacity(0.8))
             }
             .font(.system(size: 12, weight: .semibold).monospacedDigit())
@@ -478,7 +478,7 @@ struct CanonInfoOverlay: View {
                 badge(modeLabel)
                 if let af = session.values[.focusMode] {
                     icon(af == 1 ? "arrow.triangle.2.circlepath" : "scope",
-                         af == 1 ? "SERVO" : CanonValues.label(prop: .focusMode, value: af).uppercased())
+                         af == 1 ? "SERVO" : trLabel(prop: .focusMode, value: af).uppercased())
                 }
                 if let m = session.values[.afMethod] {
                     icon(Self.afMethodSymbol(m), Self.afMethodShort(m))
@@ -504,7 +504,7 @@ struct CanonInfoOverlay: View {
                 ExposureScale(raw: session.values[.exposureCompensation])
                 value(.iso)
                 if let wb = session.values[.whiteBalance] {
-                    Text(CanonValues.label(prop: .whiteBalance, value: wb)).lineLimit(1)
+                    Text(trLabel(prop: .whiteBalance, value: wb)).lineLimit(1)
                 }
             }
             .padding(.horizontal, 8).padding(.bottom, 6)
@@ -517,10 +517,10 @@ struct CanonInfoOverlay: View {
 
     private var modeLabel: String {
         if let v = session.values[.autoExposureModeDial] {
-            return CanonValues.label(prop: .autoExposureModeDial, value: v)
+            return trLabel(prop: .autoExposureModeDial, value: v)
         }
         if let v = session.values[.autoExposureMode] {
-            return CanonValues.label(prop: .autoExposureMode, value: v)
+            return trLabel(prop: .autoExposureMode, value: v)
         }
         return "—"
     }
@@ -546,11 +546,11 @@ struct CanonInfoOverlay: View {
 
     static func afMethodShort(_ v: UInt32) -> String {
         switch v {
-        case 2: return "MẶT"
-        case 1: return "1 ĐIỂM"
+        case 2: return tr("MẶT")
+        case 1: return tr("1 ĐIỂM")
         case 10: return "SPOT"
-        case 4: return "VÙNG"
-        case 5, 6: return "MỞ RỘNG"
+        case 4: return tr("VÙNG")
+        case 5, 6: return tr("MỞ RỘNG")
         default: return ""
         }
     }
@@ -592,7 +592,7 @@ struct CanonInfoOverlay: View {
     @ViewBuilder
     private func value(_ prop: CanonProp) -> some View {
         if let v = session.values[prop] {
-            Text(CanonValues.label(prop: prop, value: v)).lineLimit(1)
+            Text(trLabel(prop: prop, value: v)).lineLimit(1)
         }
     }
 }
@@ -814,7 +814,7 @@ struct ValueDial: View {
         .onChange(of: current) { _ in pending = nil }
         .overlay {
             if values.isEmpty {
-                Text("Máy ảnh không cho chỉnh thông số này ở chế độ hiện tại")
+                Text(tr("Máy ảnh không cho chỉnh thông số này ở chế độ hiện tại"))
                     .font(.caption2).foregroundStyle(.secondary)
             }
         }
@@ -866,14 +866,14 @@ private struct ExposureRow: View {
     }
 
     private var modeLabel: String {
-        if let v = session.values[.autoExposureModeDial] { return CanonValues.label(prop: .autoExposureModeDial, value: v) }
-        if let v = session.values[.autoExposureMode] { return CanonValues.label(prop: .autoExposureMode, value: v) }
+        if let v = session.values[.autoExposureModeDial] { return trLabel(prop: .autoExposureModeDial, value: v) }
+        if let v = session.values[.autoExposureMode] { return trLabel(prop: .autoExposureMode, value: v) }
         return "—"
     }
 
     private func short(_ prop: CanonProp) -> String {
         guard let v = session.values[prop] else { return "—" }
-        let l = CanonValues.label(prop: prop, value: v)
+        let l = trLabel(prop: prop, value: v)
         switch prop {
         case .aperture: return l.replacingOccurrences(of: "f/", with: "F")
         case .iso: return l.replacingOccurrences(of: "ISO ", with: "")
@@ -951,7 +951,7 @@ private struct SettingsRow: View {
         case 23: text = "AWBw"
         case 1: text = "☀︎"
         case 2: text = "☁︎"
-        case 8: text = "Râm"
+        case 8: text = tr("Râm")
         case 3: text = "W"
         case 4: text = "FL"
         case 5: text = "⚡︎"
@@ -996,13 +996,13 @@ private struct SettingsRow: View {
         let symbol: String
         let caption: String
         switch v {
-        case 2?: symbol = "person.crop.square"; caption = "MẶT"
-        case 4?, 7?, 8?, 11?, 12?, 13?: symbol = "square.grid.3x3.square"; caption = "VÙNG"
-        case 1?: symbol = "plus.viewfinder"; caption = "1 ĐIỂM"
-        case 5?, 6?: symbol = "square.grid.3x3.middle.filled"; caption = "MỞ RỘNG"
+        case 2?: symbol = "person.crop.square"; caption = tr("MẶT")
+        case 4?, 7?, 8?, 11?, 12?, 13?: symbol = "square.grid.3x3.square"; caption = tr("VÙNG")
+        case 1?: symbol = "plus.viewfinder"; caption = tr("1 ĐIỂM")
+        case 5?, 6?: symbol = "square.grid.3x3.middle.filled"; caption = tr("MỞ RỘNG")
         case 10?: symbol = "smallcircle.filled.circle"; caption = "SPOT"
-        case 14?: symbol = "rectangle.dashed"; caption = "TOÀN"
-        default: symbol = "viewfinder"; caption = "KIỂU AF"
+        case 14?: symbol = "rectangle.dashed"; caption = tr("TOÀN")
+        default: symbol = "viewfinder"; caption = tr("KIỂU AF")
         }
         return VStack(spacing: 1) {
             Image(systemName: symbol).font(.system(size: 24, weight: .regular))
@@ -1029,7 +1029,7 @@ private struct SettingsRow: View {
     }
 
     private var styleIcon: some View {
-        let label = session.values[.pictureStyle].map { CanonValues.label(prop: .pictureStyle, value: $0) }
+        let label = session.values[.pictureStyle].map { trLabel(prop: .pictureStyle, value: $0) }
         return VStack(spacing: 1) {
             Image(systemName: "circle.lefthalf.filled").font(.system(size: 26, weight: .semibold))
             if let label { Text(label).font(.system(size: 8, weight: .bold)).lineLimit(1) }
@@ -1049,7 +1049,7 @@ private struct AFButton: View {
         }
         .disabled(model.session == nil)
         .opacity(model.session == nil ? 0.4 : 1)
-        .accessibilityLabel("Lấy nét")
+        .accessibilityLabel(tr("Lấy nét"))
     }
 }
 
@@ -1084,7 +1084,7 @@ private struct ShutterButton: View {
             )
             .accessibilityElement()
             .accessibilityAddTraits(.isButton)
-            .accessibilityLabel(model.captureMode == .photo ? "Chụp, giữ để chụp liên tiếp" : (model.isRecording ? "Dừng quay" : "Quay"))
+            .accessibilityLabel(model.captureMode == .photo ? tr("Chụp, giữ để chụp liên tiếp") : (model.isRecording ? tr("Dừng quay") : "Quay"))
             .accessibilityAction {
                 if model.captureMode == .photo {
                     model.shutterDown()
@@ -1135,7 +1135,7 @@ private struct PhotoVideoSwitch: View {
             }
         }
         .disabled(model.isRecording)
-        .accessibilityLabel(model.captureMode == .photo ? "Đang ở chế độ ảnh" : "Đang ở chế độ video")
+        .accessibilityLabel(model.captureMode == .photo ? tr("Đang ở chế độ ảnh") : tr("Đang ở chế độ video"))
     }
 }
 
@@ -1165,7 +1165,7 @@ private struct LastCaptureButton: View {
         .task(id: latest?.id) {
             if let latest { image = await Thumbnail.image(for: latest, maxPixel: 300) } else { image = nil }
         }
-        .accessibilityLabel("Ảnh vừa chụp")
+        .accessibilityLabel(tr("Ảnh vừa chụp"))
     }
 }
 
@@ -1180,31 +1180,31 @@ struct CaptureSettingsSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Lưới bố cục", selection: $model.grid) {
-                        ForEach(GridStyle.allCases) { Text($0.rawValue).tag($0) }
+                    Picker(tr("Lưới bố cục"), selection: $model.grid) {
+                        ForEach(GridStyle.allCases) { Text(tr($0.rawValue)).tag($0) }
                     }
-                    Picker("Live view hiện trên", selection: $model.liveOutput) {
-                        Text("Điện thoại").tag(CanonEVFOutput.host)
-                        Text("Máy ảnh").tag(CanonEVFOutput.camera)
-                        Text("Cả hai").tag(CanonEVFOutput.both)
+                    Picker(tr("Live view hiện trên"), selection: $model.liveOutput) {
+                        Text(tr("Điện thoại")).tag(CanonEVFOutput.host)
+                        Text(tr("Máy ảnh")).tag(CanonEVFOutput.camera)
+                        Text(tr("Cả hai")).tag(CanonEVFOutput.both)
                     }
-                    Toggle("Thông số trên live view", isOn: $model.showInfoOverlay)
-                    Toggle("Thước cân bằng của máy ảnh", isOn: $model.showCameraLevel)
-                    Toggle("Wi-Fi: ưu tiên tốc độ live view", isOn: $model.preferFrameRate)
+                    Toggle(tr("Thông số trên live view"), isOn: $model.showInfoOverlay)
+                    Toggle(tr("Thước cân bằng của máy ảnh"), isOn: $model.showCameraLevel)
+                    Toggle(tr("Wi-Fi: ưu tiên tốc độ live view"), isOn: $model.preferFrameRate)
                 } header: {
-                    Text("Hiển thị")
+                    Text(tr("Hiển thị"))
                 } footer: {
-                    Text("Thước cân bằng lấy từ cảm biến của máy ảnh, chỉ hiện khi máy ảnh gửi dữ liệu này kèm live view. Ưu tiên tốc độ: khi nối Wi-Fi, app hỏi thông số máy ảnh thưa hơn (khoảng mỗi giây) và giải mã hình nhỏ hơn để có nhiều khung hình mỗi giây hơn. Máy ảnh không cho chọn chất lượng hình live view nên dung lượng mỗi khung vẫn như cũ.")
+                    Text(tr("Thước cân bằng lấy từ cảm biến của máy ảnh, chỉ hiện khi máy ảnh gửi dữ liệu này kèm live view. Ưu tiên tốc độ: khi nối Wi-Fi, app hỏi thông số máy ảnh thưa hơn (khoảng mỗi giây) và giải mã hình nhỏ hơn để có nhiều khung hình mỗi giây hơn. Máy ảnh không cho chọn chất lượng hình live view nên dung lượng mỗi khung vẫn như cũ."))
                 }
                 Section {
-                    Toggle("Xem trước style trên live view", isOn: $model.previewLook)
-                    LabeledContent("Style đang chọn", value: looks.selection.name)
+                    Toggle(tr("Xem trước style trên live view"), isOn: $model.previewLook)
+                    LabeledContent(tr("Style đang chọn"), value: tr(looks.selection.name))
                 } footer: {
-                    Text("Đổi style ở tab Style.")
+                    Text(tr("Đổi style ở tab Style."))
                 }
-                Section("Chạm vào live view") {
-                    Picker("Khi chạm", selection: $model.tapAction) {
-                        ForEach(TapAction.allCases) { Text($0.rawValue).tag($0) }
+                Section(tr("Chạm vào live view")) {
+                    Picker(tr("Khi chạm"), selection: $model.tapAction) {
+                        ForEach(TapAction.allCases) { Text(tr($0.rawValue)).tag($0) }
                     }
                     .pickerStyle(.segmented)
                 }
@@ -1213,12 +1213,12 @@ struct CaptureSettingsSheet: View {
                     LiveInfoSection(session: s)
                 }
                 Section {
-                    NavigationLink("Nhật ký chẩn đoán") { DiagnosticsView() }
+                    NavigationLink(tr("Nhật ký chẩn đoán")) { DiagnosticsView() }
                 } footer: {
-                    Text("Chọn Cả hai để vẫn dùng nút và vòng xoay trên máy ảnh trong khi xem live view trên điện thoại; thay đổi trên máy ảnh sẽ hiện lại trong app.")
+                    Text(tr("Chọn Cả hai để vẫn dùng nút và vòng xoay trên máy ảnh trong khi xem live view trên điện thoại; thay đổi trên máy ảnh sẽ hiện lại trong app."))
                 }
             }
-            .navigationTitle("Cài đặt chụp")
+            .navigationTitle(tr("Cài đặt chụp"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Xong") { dismiss() } }
@@ -1232,15 +1232,15 @@ private struct DestinationSection: View {
     @ObservedObject var session: CanonEOSSession
     var body: some View {
         Section {
-            Picker("Lưu ảnh vào", selection: Binding(
+            Picker(tr("Lưu ảnh vào"), selection: Binding(
                 get: { session.destination },
                 set: { d in Task { await session.setDestination(d) } })) {
-                Text("Thẻ nhớ").tag(CanonCaptureDestination.card)
-                Text("Điện thoại").tag(CanonCaptureDestination.host)
-                Text("Cả hai (thử)").tag(CanonCaptureDestination.both)
+                Text(tr("Thẻ nhớ")).tag(CanonCaptureDestination.card)
+                Text(tr("Điện thoại")).tag(CanonCaptureDestination.host)
+                Text(tr("Cả hai (thử)")).tag(CanonCaptureDestination.both)
             }
         } footer: {
-            Text("Chọn Điện thoại để chụp không cần thẻ. Trên máy ảnh cần bật Nhả màn trập không cần thẻ.")
+            Text(tr("Chọn Điện thoại để chụp không cần thẻ. Trên máy ảnh cần bật Nhả màn trập không cần thẻ."))
         }
     }
 }
@@ -1249,10 +1249,10 @@ private struct LiveInfoSection: View {
     @ObservedObject var session: CanonEOSSession
     var body: some View {
         Section {
-            LabeledContent("Live view", value: session.liveSize == .zero ? "Chưa bật" :
-                "\(Int(session.liveSize.width))×\(Int(session.liveSize.height)), \(Int(session.liveFPS.rounded())) hình/giây")
+            LabeledContent("Live view", value: session.liveSize == .zero ? tr("Chưa bật") :
+                tr("%@×%@, %@ hình/giây", "\(Int(session.liveSize.width))", "\(Int(session.liveSize.height))", "\(Int(session.liveFPS.rounded()))"))
         } footer: {
-            Text("Video quay trên điện thoại lấy từ luồng live view này, nên có cùng độ phân giải và số hình mỗi giây. Muốn Full HD hoặc 4K thì máy ảnh phải tự quay vào thẻ.")
+            Text(tr("Video quay trên điện thoại lấy từ luồng live view này, nên có cùng độ phân giải và số hình mỗi giây. Muốn Full HD hoặc 4K thì máy ảnh phải tự quay vào thẻ."))
         }
     }
 }
@@ -1298,7 +1298,7 @@ struct SettingIcon: View {
                 .frame(minWidth: 26, minHeight: 22)
                 .overlay(Circle().stroke(lineWidth: 1.5))
         default:
-            Text(CanonValues.label(prop: prop, value: value)).font(.system(size: 12))
+            Text(trLabel(prop: prop, value: value)).font(.system(size: 12))
         }
     }
 
@@ -1306,29 +1306,29 @@ struct SettingIcon: View {
         switch prop {
         case .whiteBalance: return ""
         case .meteringMode:
-            switch value { case 1: return "ĐIỂM"; case 4: return "MỘT PHẦN"; case 5: return "TRUNG TÂM"; default: return "ĐÁNH GIÁ" }
+            switch value { case 1: return tr("ĐIỂM"); case 4: return tr("MỘT PHẦN"); case 5: return tr("TRUNG TÂM"); default: return tr("ĐÁNH GIÁ") }
         case .focusMode:
             switch value { case 0: return "ONE SHOT"; case 1: return "SERVO"; case 2: return "AI FOCUS"; default: return "" }
         case .afMethod:
             switch value {
-            case 2: return "MẶT"
-            case 1: return "1 ĐIỂM"
+            case 2: return tr("MẶT")
+            case 1: return tr("1 ĐIỂM")
             case 10: return "SPOT"
-            case 5, 6: return "MỞ RỘNG"
-            case 14: return "TOÀN"
-            case 4, 7, 8, 11, 12, 13: return "VÙNG"
+            case 5, 6: return tr("MỞ RỘNG")
+            case 14: return tr("TOÀN")
+            case 4, 7, 8, 11, 12, 13: return tr("VÙNG")
             default: return ""
             }
         case .driveMode:
             switch value {
             case 0x04, 0x12: return "CAO"
-            case 0x05: return "THẤP"
-            case 0x01, 0x14: return "LIÊN TIẾP"
-            case 0x10: return "10 GIÂY"
-            case 0x11: return "2 GIÂY"
-            case 0x07: return "HẸN GIỜ"
-            case 0x06, 0x13: return "IM LẶNG"
-            default: return "ĐƠN"
+            case 0x05: return tr("THẤP")
+            case 0x01, 0x14: return tr("LIÊN TIẾP")
+            case 0x10: return tr("10 GIÂY")
+            case 0x11: return tr("2 GIÂY")
+            case 0x07: return tr("HẸN GIỜ")
+            case 0x06, 0x13: return tr("IM LẶNG")
+            default: return tr("ĐƠN")
             }
         case .pictureStyle: return ""
         default: return ""
@@ -1353,7 +1353,7 @@ struct SettingIcon: View {
         case 23: return "AWBw"
         case 1: return "☀︎"
         case 2: return "☁︎"
-        case 8: return "Râm"
+        case 8: return tr("Râm")
         case 3: return "W"
         case 4: return "FL"
         case 5: return "⚡︎"

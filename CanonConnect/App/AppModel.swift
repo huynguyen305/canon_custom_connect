@@ -26,10 +26,10 @@ enum CameraSleep: Int, CaseIterable, Identifiable {
     var id: Int { rawValue }
     var label: String {
         switch self {
-        case .camera: return "Theo cài đặt máy ảnh"
-        case .min3: return "Sau 3 phút"
-        case .min10: return "Sau 10 phút"
-        case .never: return "Không tự tắt"
+        case .camera: return tr("Theo cài đặt máy ảnh")
+        case .min3: return tr("Sau 3 phút")
+        case .min10: return tr("Sau 10 phút")
+        case .never: return tr("Không tự tắt")
         }
     }
 }
@@ -51,7 +51,16 @@ struct FocusMark: Equatable {
 /// Ties the camera link, Canon session, capture pipeline and looks together for the UI.
 @MainActor
 final class AppModel: ObservableObject {
-    @Published var status = "Chưa kết nối"
+    @Published var status = tr("Chưa kết nối")
+
+    /// Redraws the status line in the newly chosen language.
+    func languageChanged() {
+        if let s = session {
+            status = tr("Đã kết nối %@ qua %@", "\(s.transport.displayName)", "\(s.transport.kind.rawValue)")
+        } else if !reconnecting {
+            status = tr("Chưa kết nối")
+        }
+    }
     @Published private(set) var session: CanonEOSSession?
     @Published private(set) var liveImage: CGImage?
     @Published var previewLook = true
@@ -126,7 +135,7 @@ final class AppModel: ObservableObject {
         usb.onCameraGone = { [weak self] in
             Task { @MainActor in
                 guard let self, !self.isWiFi else { return }
-                self.disconnect(message: "Đã rút cáp")
+                self.disconnect(message: tr("Đã rút cáp"))
             }
         }
         // ImageCaptureCore reads the card's list by itself; the app only looks at it once the
@@ -146,11 +155,11 @@ final class AppModel: ObservableObject {
     func findCameraOnWiFi() async {
         guard !wifiBusy else { return }
         guard let ip = WiFiFinder.localIPv4() else {
-            status = "Điện thoại chưa vào Wi-Fi. Vào Cài đặt > Wi-Fi, chọn mạng của máy ảnh rồi thử lại."
+            status = tr("Điện thoại chưa vào Wi-Fi. Vào Cài đặt > Wi-Fi, chọn mạng của máy ảnh rồi thử lại.")
             return
         }
         wifiBusy = true
-        status = "Đang tìm máy ảnh trên mạng \(ip)…"
+        status = tr("Đang tìm máy ảnh trên mạng %@…", "\(ip)")
         DebugLog.note("Wi-Fi: phone is \(ip), searching")
         let saved = wifiHost.isEmpty ? nil : wifiHost
         let found = await WiFiFinder.find(near: ip, preferring: saved) { done, total in
@@ -159,7 +168,7 @@ final class AppModel: ObservableObject {
         wifiProgress = nil
         wifiBusy = false
         guard let found else {
-            status = "Không thấy máy ảnh. Kiểm tra máy ảnh đang ở màn hình chờ kết nối EOS Utility và điện thoại đã vào đúng Wi-Fi."
+            status = tr("Không thấy máy ảnh. Kiểm tra máy ảnh đang ở màn hình chờ kết nối EOS Utility và điện thoại đã vào đúng Wi-Fi.")
             return
         }
         wifiHost = found.host
@@ -176,27 +185,27 @@ final class AppModel: ObservableObject {
         wifiBusy = true
         defer { wifiBusy = false }
         let t = PTPIPTransport(host: host)
-        status = "Đang hỏi máy ảnh ở \(host)…"
+        status = tr("Đang hỏi máy ảnh ở %@…", "\(host)")
         do {
             let d = try await t.discover()
             switch d.mode {
             case .eosUtility: break
             case .ccapi:
-                status = "Máy ảnh ở \(host) đang bật CCAPI, không phải EOS Utility. Vẫn thử kết nối…"
+                status = tr("Máy ảnh ở %@ đang bật CCAPI, không phải EOS Utility. Vẫn thử kết nối…", "\(host)")
             case .other:
-                status = "Máy ảnh ở \(host) chưa ở chế độ Remote control (EOS Utility). Vẫn thử kết nối…"
+                status = tr("Máy ảnh ở %@ chưa ở chế độ Remote control (EOS Utility). Vẫn thử kết nối…", "\(host)")
             }
         } catch {
             // Some bodies may not answer the description request; the pairing step still decides.
             DebugLog.note("Wi-Fi: discovery failed: \(error)")
         }
-        status = "Nếu máy ảnh hỏi ghép đôi, bấm OK trên máy ảnh (chờ tối đa 60 giây)…"
+        status = tr("Nếu máy ảnh hỏi ghép đôi, bấm OK trên máy ảnh (chờ tối đa 60 giây)…")
         do {
             try await t.connect(pairingWait: 60)
         } catch {
             t.close()
             DebugLog.note("Wi-Fi: connect failed: \(error)")
-            status = "Kết nối Wi-Fi không thành công: \(error.localizedDescription)"
+            status = tr("Kết nối Wi-Fi không thành công: %@", "\(error.localizedDescription)")
             return
         }
         card.detach()
@@ -217,7 +226,7 @@ final class AppModel: ObservableObject {
         card.detach()
         if isRecording { Task { await toggleRecording() } }
         reconnecting = true
-        status = "Máy ảnh đã tắt hoặc mất Wi-Fi. App sẽ tự nối lại khi máy bật lên."
+        status = tr("Máy ảnh đã tắt hoặc mất Wi-Fi. App sẽ tự nối lại khi máy bật lên.")
         DebugLog.note("Wi-Fi: waiting for the camera to come back")
         startReconnecting()
     }
@@ -235,7 +244,7 @@ final class AppModel: ObservableObject {
             }
             guard let self, !Task.isCancelled else { return }
             self.reconnecting = false
-            self.status = "Sau 15 phút máy ảnh chưa bật lại. Khi sẵn sàng, anh bấm Kết nối ở tab Kết nối."
+            self.status = tr("Sau 15 phút máy ảnh chưa bật lại. Khi sẵn sàng, anh bấm Kết nối ở tab Cài đặt.")
         }
     }
 
@@ -267,7 +276,7 @@ final class AppModel: ObservableObject {
         reconnecting = false
         reconnectTask = nil
         await begin(with: t)
-        status = "Đã nối lại với máy ảnh qua Wi-Fi"
+        status = tr("Đã nối lại với máy ảnh qua Wi-Fi")
         return true
     }
 
@@ -276,7 +285,7 @@ final class AppModel: ObservableObject {
         reconnectTask = nil
         if reconnecting {
             reconnecting = false
-            status = "Đã dừng chờ máy ảnh"
+            status = tr("Đã dừng chờ máy ảnh")
         }
     }
 
@@ -296,12 +305,12 @@ final class AppModel: ObservableObject {
     /// Forgets this phone's pairing identity so the camera asks again on the next connection.
     func forgetWiFiPairing() {
         PTPIPTransport.resetIdentity()
-        status = "Đã quên ghép đôi. Lần kết nối sau máy ảnh sẽ hỏi lại; nên xoá thiết bị cũ trong menu Wi-Fi của máy ảnh."
+        status = tr("Đã quên ghép đôi. Lần kết nối sau máy ảnh sẽ hỏi lại; nên xoá thiết bị cũ trong menu Wi-Fi của máy ảnh.")
     }
 
     private func cameraReady(_ cam: ICCameraDevice) async {
         stopReconnecting()
-        if isWiFi { disconnect(message: "Chuyển sang cáp USB-C") }
+        if isWiFi { disconnect(message: tr("Chuyển sang cáp USB-C")) }
         let t = USBPTPTransport(camera: cam)
         usbCamera = cam
         await begin(with: t)
@@ -321,7 +330,7 @@ final class AppModel: ObservableObject {
         s.onLiveFrame = { [weak self] frame in self?.handleFrame(frame) }
         captures.attach(s)
         session = s
-        status = "Đã kết nối \(transport.displayName) qua \(transport.kind.rawValue)"
+        status = tr("Đã kết nối %@ qua %@", "\(transport.displayName)", "\(transport.kind.rawValue)")
         _ = await PhotoSaver.ensureAccess()
         await s.start()
         await applyCameraSleep(s)
@@ -382,7 +391,7 @@ final class AppModel: ObservableObject {
         disconnect()
     }
 
-    func disconnect(message: String = "Đã ngắt kết nối") {
+    func disconnect(message: String = tr("Đã ngắt kết nối")) {
         reconnectTask?.cancel()
         reconnectTask = nil
         reconnecting = false
@@ -412,11 +421,11 @@ final class AppModel: ObservableObject {
             recordingStartedAt = nil
             if let url = await recorder.finish() {
                 try? await PhotoSaver.saveVideo(at: url)
-                status = "Đã lưu video live view vào Ảnh"
+                status = tr("Đã lưu video live view vào Ảnh")
             }
         } else {
             guard let frame = liveImage else {
-                status = "Bật live view trước khi quay"
+                status = tr("Bật live view trước khi quay")
                 return
             }
             do {
@@ -428,7 +437,7 @@ final class AppModel: ObservableObject {
                     DebugLog.note("Recording live view at \(frame.width)x\(frame.height), \(Int(s.liveFPS.rounded())) fps")
                 }
             } catch {
-                status = "Không quay được: \(error.localizedDescription)"
+                status = tr("Không quay được: %@", "\(error.localizedDescription)")
             }
         }
     }

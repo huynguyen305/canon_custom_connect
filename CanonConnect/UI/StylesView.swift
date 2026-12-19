@@ -34,13 +34,13 @@ struct StylesView: View {
             Group {
                 if isLandscape { landscapeLayout } else { portraitLayout }
             }
-            .navigationTitle("Style màu (\(looks.builtIn.count))")
+            .navigationTitle(tr("Style màu (%@)", "\(looks.builtIn.count)"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(isLandscape ? .hidden : .visible, for: .tabBar)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button { showOptions = true } label: { Image(systemName: "slider.horizontal.3") }
-                        .accessibilityLabel("Tuỳ chọn style")
+                        .accessibilityLabel(tr("Tuỳ chọn style"))
                 }
             }
             .onAppear {
@@ -68,13 +68,13 @@ struct StylesView: View {
                     try looks.importCube(from: result.get())
                     importError = nil
                 } catch {
-                    importError = "Không đọc được file: \(error.localizedDescription)"
+                    importError = tr("Không đọc được file: %@", "\(error.localizedDescription)")
                 }
             }
             .sheet(isPresented: $showSamples) {
                 NavigationStack {
                     ScrollView { sampleRow.padding() }
-                        .navigationTitle("Ảnh mẫu")
+                        .navigationTitle(tr("Ảnh mẫu"))
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar { Button("Xong") { showSamples = false } }
                 }
@@ -131,7 +131,7 @@ struct StylesView: View {
     private var familyChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack {
-                familyChip("Của tôi (.cube)")
+                familyChip(tr("Của tôi (.cube)"))
                 ForEach(looks.families, id: \.self) { familyChip($0) }
             }
             .padding(.horizontal)
@@ -142,14 +142,14 @@ struct StylesView: View {
     /// Tiles of the chosen family, shared by the portrait row and the landscape grid.
     @ViewBuilder
     private var tileItems: some View {
-        if family == "Của tôi (.cube)" {
+        if family == tr("Của tôi (.cube)") {
             ForEach(looks.imported) { lut in
                 tile(name: lut.name, image: nil, selection: .imported(lut))
             }
             Button { importing = true } label: {
                 VStack(spacing: 4) {
                     Image(systemName: "plus").font(.title2)
-                    Text("Nhập .cube").font(.caption2)
+                    Text(tr("Nhập .cube")).font(.caption2)
                 }
                 .frame(width: 88, height: 88)
                 .background(RoundedRectangle(cornerRadius: 8).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4])))
@@ -170,7 +170,7 @@ struct StylesView: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.bottom, 12)
-                if family == "Của tôi (.cube)", let importError {
+                if family == tr("Của tôi (.cube)"), let importError {
                     Text(importError).font(.caption).foregroundStyle(.orange).padding(.horizontal)
                 }
             }
@@ -188,19 +188,19 @@ struct StylesView: View {
     private var stageBar: some View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(looks.selection.name).font(.headline).lineLimit(1)
-                Text(split ? "Kéo vạch để so trước và sau" : "Giữ ngón tay trên ảnh để xem ảnh gốc")
+                Text(tr(looks.selection.name)).font(.headline).lineLimit(1)
+                Text(split ? tr("Kéo vạch để so trước và sau") : tr("Giữ ngón tay trên ảnh để xem ảnh gốc"))
                     .font(.caption2).foregroundStyle(.secondary)
             }
             Spacer()
             Button { showSamples = true } label: { Image(systemName: "photo.stack") }
-                .accessibilityLabel("Đổi ảnh mẫu")
+                .accessibilityLabel(tr("Đổi ảnh mẫu"))
             Button { withAnimation { split.toggle() } } label: {
                 Image(systemName: split ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")
             }
-            .accessibilityLabel("So sánh trước sau")
+            .accessibilityLabel(tr("So sánh trước sau"))
             Button { fullScreen = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
-                .accessibilityLabel("Xem toàn màn hình")
+                .accessibilityLabel(tr("Xem toàn màn hình"))
         }
         .font(.title3)
         .padding(.horizontal)
@@ -219,7 +219,7 @@ struct StylesView: View {
                     if case .builtIn(let r) = looks.selection { proxy.scrollTo(r.id, anchor: .center) }
                 }
             }
-            if family == "Của tôi (.cube)", let importError {
+            if family == tr("Của tôi (.cube)"), let importError {
                 Text(importError).font(.caption).foregroundStyle(.orange).padding(.horizontal)
             }
         }
@@ -230,27 +230,27 @@ struct StylesView: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Lưu", selection: $looks.saveMode) {
-                        ForEach(StyleSaveMode.allCases) { Text($0.label).tag($0) }
+                    Picker(tr("Lưu"), selection: $looks.saveMode) {
+                        ForEach(StyleSaveMode.allCases) { Text(tr($0.label)).tag($0) }
                     }
                     .pickerStyle(.inline)
                     .labelsHidden()
                 } header: {
-                    Text("Sau khi chụp, lưu vào Ảnh")
+                    Text(tr("Sau khi chụp, lưu vào Ảnh"))
                 } footer: {
                     Text(saveModeHint)
                 }
                 Section {
                     PhotosPicker(selection: $styleItems, maxSelectionCount: 30, matching: .images) {
-                        Label("Áp \(looks.selection.name) cho ảnh trong thư viện…", systemImage: "wand.and.stars")
+                        Label(tr("Áp %@ cho ảnh trong thư viện…", "\(tr(looks.selection.name))"), systemImage: "wand.and.stars")
                     }
                     .disabled(styleProgress != nil)
                     if let line = styleProgress ?? styleDone { Text(line).font(.caption) }
                 } footer: {
-                    Text("Tối đa 30 ảnh. App lưu thêm một bản JPEG đã áp style vào Ảnh, cùng ngày chụp với ảnh gốc; ảnh gốc giữ nguyên.")
+                    Text(tr("Tối đa 30 ảnh. App lưu thêm một bản JPEG đã áp style vào Ảnh, cùng ngày chụp với ảnh gốc; ảnh gốc giữ nguyên."))
                 }
             }
-            .navigationTitle("Tuỳ chọn style")
+            .navigationTitle(tr("Tuỳ chọn style"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Xong") { showOptions = false } }
         }
@@ -259,7 +259,7 @@ struct StylesView: View {
 
     private func styleLibrary(_ items: [PhotosPickerItem]) async {
         let total = items.count
-        styleProgress = "Đang đọc \(total) ảnh…"
+        styleProgress = tr("Đang đọc %@ ảnh…", "\(total)")
         guard await PhotoSaver.ensureAccess() else {
             styleProgress = nil
             styleItems = []
@@ -269,20 +269,20 @@ struct StylesView: View {
         for item in items {
             if let d = try? await item.loadTransferable(type: Data.self) { datas.append(d) }
         }
-        let name = looks.selection.name
+        let name = tr(looks.selection.name)
         let saved = await captures.styleLibraryPhotos(datas) { i in
-            styleProgress = "Đang áp \(name): \(i)/\(datas.count)…"
+            styleProgress = tr("Đang áp %@: %@/%@…", "\(name)", "\(i)", "\(datas.count)")
         }
         styleItems = []
         styleProgress = nil
-        styleDone = "Đã lưu \(saved)/\(total) ảnh áp style \(name) vào Ảnh."
+        styleDone = tr("Đã lưu %@/%@ ảnh áp style %@ vào Ảnh.", "\(saved)", "\(total)", "\(name)")
     }
 
     private var saveModeHint: String {
         switch looks.saveMode {
-        case .originalOnly: return "Không tạo bản style. Style chỉ dùng để xem trước trên live view."
-        case .originalAndStyled: return "Lưu ảnh gốc từ máy và thêm một bản JPEG đã áp style."
-        case .styledOnly: return "Chỉ bản JPEG đã áp style vào Ảnh. JPEG gốc và RAW vẫn giữ trong tab Ảnh của app."
+        case .originalOnly: return tr("Không tạo bản style. Style chỉ dùng để xem trước trên live view.")
+        case .originalAndStyled: return tr("Lưu ảnh gốc từ máy và thêm một bản JPEG đã áp style.")
+        case .styledOnly: return tr("Chỉ bản JPEG đã áp style vào Ảnh. JPEG gốc và RAW vẫn giữ trong tab Ảnh của app.")
         }
     }
 
@@ -306,25 +306,25 @@ struct StylesView: View {
                 HStack(spacing: 8) {
                     ForEach(samples.samples) { sample in
                         sampleChip(selected: !useLatest && samples.activeID == sample.id,
-                                   url: sample.url, title: sample.isGenerated ? "Cảnh vẽ" : nil) {
+                                   url: sample.url, title: sample.isGenerated ? tr("Cảnh vẽ") : nil) {
                             useLatest = false
                             samples.activeID = sample.id
                         }
                         .contextMenu {
                             if !sample.isGenerated {
                                 Button(role: .destructive) { samples.remove(sample) } label: {
-                                    Label("Bỏ ảnh mẫu này", systemImage: "trash")
+                                    Label(tr("Bỏ ảnh mẫu này"), systemImage: "trash")
                                 }
                             }
                         }
                     }
                     if let latest = latestPhotoURL {
-                        sampleChip(selected: useLatest, url: latest, title: "Vừa chụp") { useLatest = true }
+                        sampleChip(selected: useLatest, url: latest, title: tr("Vừa chụp")) { useLatest = true }
                     }
                     PhotosPicker(selection: $pickerItem, matching: .images) {
                         VStack(spacing: 2) {
                             Image(systemName: "plus").font(.title3)
-                            Text("Chọn ảnh mẫu").font(.system(size: 9))
+                            Text(tr("Chọn ảnh mẫu")).font(.system(size: 9))
                         }
                         .frame(width: 72, height: 54)
                         .background(RoundedRectangle(cornerRadius: 6).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4])))
@@ -332,7 +332,7 @@ struct StylesView: View {
                 }
                 .padding(.vertical, 2)
             }
-            Text("Ảnh mẫu lấy từ thư viện Ảnh của anh, chỉ lưu trong app. Nhấn giữ một ảnh để bỏ.")
+            Text(tr("Ảnh mẫu lấy từ thư viện Ảnh của anh, chỉ lưu trong app. Nhấn giữ một ảnh để bỏ."))
                 .font(.caption2).foregroundStyle(.secondary)
         }
     }
@@ -358,7 +358,7 @@ struct StylesView: View {
     }
 
     private func familyChip(_ name: String) -> some View {
-        Button(name) { family = name }
+        Button(tr(name)) { family = name }
             .font(.caption)
             .padding(.horizontal, 10).padding(.vertical, 6)
             .background(family == name ? Color.accentColor : Color.white.opacity(0.1))
@@ -366,7 +366,7 @@ struct StylesView: View {
     }
 
     private func tile(look: LookRecipe) -> some View {
-        tile(name: look.name, image: thumbs.images[look.id], selection: .builtIn(look))
+        tile(name: tr(look.name), image: thumbs.images[look.id], selection: .builtIn(look))
             .onAppear { thumbs.request(look) }
     }
 
@@ -518,9 +518,9 @@ struct StyleStage: View {
                 }
                 VStack {
                     HStack {
-                        if split && !holding { badge("GỐC") }
+                        if split && !holding { badge(tr("GỐC")) }
                         Spacer()
-                        badge(holding ? "GỐC" : "STYLE")
+                        badge(holding ? tr("GỐC") : "STYLE")
                     }
                     Spacer()
                 }
@@ -585,7 +585,7 @@ struct ZoomableStage: View {
                     .onEnded { _ in lastScale = scale })
                 .onTapGesture(count: 2) { withAnimation { scale = 1; lastScale = 1 } }
             HStack {
-                Text(selection.name).font(.headline).foregroundStyle(.white)
+                Text(tr(selection.name)).font(.headline).foregroundStyle(.white)
                 Spacer()
                 Button { withAnimation { split.toggle() } } label: {
                     Image(systemName: split ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")

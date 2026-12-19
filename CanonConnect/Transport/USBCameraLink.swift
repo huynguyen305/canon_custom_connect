@@ -80,16 +80,16 @@ final class USBCameraLink: NSObject, ICDeviceBrowserDelegate, ICCameraDeviceDele
     }
 
     func start() {
-        onStatus?("Đang xin quyền truy cập máy ảnh qua USB…")
+        onStatus?(tr("Đang xin quyền truy cập máy ảnh qua USB…"))
         browser.requestControlAuthorization { [weak self] status in
             guard let self else { return }
             if status != .authorized {
-                self.onStatus?("Chưa được cấp quyền điều khiển máy ảnh. Mở Cài đặt > Quyền riêng tư để bật.")
+                self.onStatus?(tr("Chưa được cấp quyền điều khiển máy ảnh. Mở Cài đặt > Quyền riêng tư để bật."))
             }
             self.browser.requestContentsAuthorization { _ in
                 DispatchQueue.main.async {
                     self.browser.start()
-                    self.onStatus?("Cắm cáp USB-C vào máy ảnh và bật máy.")
+                    self.onStatus?(tr("Cắm cáp USB-C vào máy ảnh và bật máy."))
                 }
             }
         }
@@ -107,7 +107,7 @@ final class USBCameraLink: NSObject, ICDeviceBrowserDelegate, ICCameraDeviceDele
         guard let cam = device as? ICCameraDevice else { return }
         camera = cam
         cam.delegate = self
-        onStatus?("Đã thấy \(cam.name ?? "máy ảnh"), đang mở phiên…")
+        onStatus?(tr("Đã thấy %@, đang mở phiên…", "\(cam.name ?? tr("máy ảnh"))"))
         cam.requestOpenSession()
     }
 
@@ -129,7 +129,7 @@ final class USBCameraLink: NSObject, ICDeviceBrowserDelegate, ICCameraDeviceDele
 
     func device(_ device: ICDevice, didOpenSessionWithError error: Error?) {
         if let error = error {
-            onStatus?("Không mở được phiên: \(error.localizedDescription)")
+            onStatus?(tr("Không mở được phiên: %@", "\(error.localizedDescription)"))
             return
         }
         if let cam = device as? ICCameraDevice {

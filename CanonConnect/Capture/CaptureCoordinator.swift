@@ -152,7 +152,7 @@ final class CaptureCoordinator: ObservableObject {
                                          toPhotos: plan.saveStyledToPhotos)
             }
         } catch {
-            lastMessage = "Không tải được \(ref.name): \(error.localizedDescription)"
+            lastMessage = tr("Không tải được %@: %@", "\(ref.name)", "\(error.localizedDescription)")
         }
     }
 
@@ -194,7 +194,7 @@ final class CaptureCoordinator: ObservableObject {
                 try await PhotoSaver.savePhoto(data: out, uti: UTType.jpeg.identifier, creationDate: date)
                 saved += 1
             } catch {
-                lastMessage = "Không lưu được ảnh đã áp style: \(error.localizedDescription)"
+                lastMessage = tr("Không lưu được ảnh đã áp style: %@", "\(error.localizedDescription)")
             }
         }
         return saved
@@ -229,7 +229,7 @@ final class CaptureCoordinator: ObservableObject {
             }
             adopt(url: url, kind: kind, assetID: id)
         } catch {
-            lastMessage = "Không lưu được \(url.lastPathComponent) vào Ảnh: \(error.localizedDescription)"
+            lastMessage = tr("Không lưu được %@ vào Ảnh: %@", "\(url.lastPathComponent)", "\(error.localizedDescription)")
         }
     }
 
@@ -256,7 +256,7 @@ final class CaptureCoordinator: ObservableObject {
         if item.hasLocalFile { return item.url }
         guard let id = item.assetID else { return nil }
         guard await PhotosLibrary.export(id, kind: item.kind, to: item.url) else {
-            lastMessage = "Không đọc được \(item.name) từ Ảnh."
+            lastMessage = tr("Không đọc được %@ từ Ảnh.", "\(item.name)")
             return nil
         }
         Self.pruneCache(keeping: item.url)
@@ -281,11 +281,11 @@ final class CaptureCoordinator: ObservableObject {
                 links.removeAll { gone.contains($0.assetID) }
                 saveLinks()
             } else {
-                lastMessage = "Chưa xoá ảnh trong Ảnh của iPhone."
+                lastMessage = tr("Chưa xoá ảnh trong Ảnh của iPhone.")
             }
         }
         items.removeAll { removed.contains($0.id) }
-        if !removed.isEmpty { lastMessage = "Đã xoá \(removed.count) tệp." }
+        if !removed.isEmpty { lastMessage = tr("Đã xoá %@ tệp.", "\(removed.count)") }
     }
 
     /// Moves app-only files into Photos (and then shows them from there). Returns how many were saved.
@@ -308,7 +308,7 @@ final class CaptureCoordinator: ObservableObject {
                 DebugLog.note("Save \(item.name) to Photos failed: \(error.localizedDescription)")
             }
         }
-        lastMessage = todo.isEmpty ? "Các tệp này đã có trong Ảnh." : "Đã lưu \(saved)/\(todo.count) tệp vào Ảnh."
+        lastMessage = todo.isEmpty ? tr("Các tệp này đã có trong Ảnh.") : tr("Đã lưu %@/%@ tệp vào Ảnh.", "\(saved)", "\(todo.count)")
         return saved
     }
 
@@ -355,7 +355,7 @@ final class CaptureCoordinator: ObservableObject {
             bytes += size
         }
         Self.pruneCache()
-        lastMessage = count == 0 ? "Không có bản trùng nào." : "Đã bỏ \(count) bản trùng trong app."
+        lastMessage = count == 0 ? tr("Không có bản trùng nào.") : tr("Đã bỏ %@ bản trùng trong app.", "\(count)")
         return (count, bytes)
     }
 

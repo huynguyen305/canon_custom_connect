@@ -144,9 +144,9 @@ final class PTPIPTransport: PTPTransport {
         case .initFail?:
             let reason = PTPIP.initFailReason(ack.body)
             DebugLog.note("Wi-Fi: Init_Fail reason \(DebugLog.hex(reason))")
-            throw TransportError.handshakeFailed("máy ảnh từ chối ghép đôi (mã \(DebugLog.hex(reason))). Chọn lại EOS Utility trên máy rồi thử lại.")
+            throw TransportError.handshakeFailed(tr("máy ảnh từ chối ghép đôi (mã %@). Chọn lại EOS Utility trên máy rồi thử lại.", "\(DebugLog.hex(reason))"))
         default:
-            throw TransportError.handshakeFailed("gói trả lời không đúng (loại \(ack.type))")
+            throw TransportError.handshakeFailed(tr("gói trả lời không đúng (loại %@)", "\(ack.type)"))
         }
         guard let connectionNumber = ByteReader(ack.body).u32(at: 0) else { throw TransportError.badResponse }
         DebugLog.note("Wi-Fi: paired, connection number \(connectionNumber), camera says \(Self.ackName(ack.body) ?? "?")")
@@ -158,7 +158,7 @@ final class PTPIPTransport: PTPTransport {
         var eventBuffer = Data()
         let evAck = try await Self.readPacket(evt, buffer: &eventBuffer, queue: queue, timeout: 10)
         guard evAck.type == PTPIPPacketType.initEventAck.rawValue else {
-            throw TransportError.handshakeFailed("kênh sự kiện không mở được")
+            throw TransportError.handshakeFailed(tr("kênh sự kiện không mở được"))
         }
         startEventReader(evt, buffer: eventBuffer)
         watch(cmd)

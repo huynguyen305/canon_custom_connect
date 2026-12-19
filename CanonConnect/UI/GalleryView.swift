@@ -56,14 +56,14 @@ struct GalleryView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                Picker("Loại", selection: $filter) {
-                    ForEach(Filter.allCases) { Text($0.rawValue).tag($0) }
+                Picker(tr("Loại"), selection: $filter) {
+                    ForEach(Filter.allCases) { Text(tr($0.rawValue)).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
 
                 if captures.items.isEmpty {
-                    Text("Ảnh chụp và ảnh tải từ thẻ sẽ hiện ở đây.")
+                    Text(tr("Ảnh chụp và ảnh tải từ thẻ sẽ hiện ở đây."))
                         .font(.footnote).foregroundStyle(.secondary).padding(.top, 40)
                 }
 
@@ -82,7 +82,7 @@ struct GalleryView: View {
                 }
                 .padding(.bottom, 80)
             }
-            .navigationTitle("Ảnh trên điện thoại")
+            .navigationTitle(tr("Ảnh trên điện thoại"))
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     let allFolded = !days.isEmpty && days.allSatisfy { !expanded.contains($0.id) }
@@ -91,13 +91,13 @@ struct GalleryView: View {
                             expanded = allFolded ? Set(days.map(\.id)) : []
                         }
                     } label: {
-                        Label(allFolded ? "Mở tất cả" : "Thu gọn",
+                        Label(allFolded ? tr("Mở tất cả") : tr("Thu gọn"),
                               systemImage: allFolded ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
                     }
                     .disabled(days.isEmpty)
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(selecting ? "Xong" : "Chọn") {
+                    Button(selecting ? "Xong" : tr("Chọn")) {
                         selecting.toggle()
                         if !selecting { selected = [] }
                     }
@@ -105,18 +105,18 @@ struct GalleryView: View {
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
-                        Toggle("Tự lưu ảnh mới vào Ảnh", isOn: $captures.saveToPhotos)
+                        Toggle(tr("Tự lưu ảnh mới vào Ảnh"), isOn: $captures.saveToPhotos)
                         Button {
                             cleaning = true
                             Task {
                                 let r = await captures.removeDuplicateCopies()
                                 cleaning = false
                                 cleanResult = r.count == 0
-                                    ? "Không có bản trùng. App đang dùng \(Self.mb(captures.appStorageBytes))."
-                                    : "Đã bỏ \(r.count) bản trùng, giải phóng \(Self.mb(r.bytes)). App còn dùng \(Self.mb(captures.appStorageBytes))."
+                                    ? tr("Không có bản trùng. App đang dùng %@.", "\(Self.mb(captures.appStorageBytes))")
+                                    : tr("Đã bỏ %@ bản trùng, giải phóng %@. App còn dùng %@.", "\(r.count)", "\(Self.mb(r.bytes))", "\(Self.mb(captures.appStorageBytes))")
                             }
                         } label: {
-                            Label("Dọn bản trùng với Ảnh", systemImage: "square.on.square.dashed")
+                            Label(tr("Dọn bản trùng với Ảnh"), systemImage: "square.on.square.dashed")
                         }
                         .disabled(cleaning)
                     } label: {
@@ -131,11 +131,11 @@ struct GalleryView: View {
             }
             .overlay {
                 if cleaning {
-                    ProgressView("Đang so với Ảnh…")
+                    ProgressView(tr("Đang so với Ảnh…"))
                         .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
             }
-            .alert("Dọn bản trùng", isPresented: Binding(get: { cleanResult != nil }, set: { if !$0 { cleanResult = nil } })) {
+            .alert(tr("Dọn bản trùng"), isPresented: Binding(get: { cleanResult != nil }, set: { if !$0 { cleanResult = nil } })) {
                 Button("OK") { cleanResult = nil }
             } message: {
                 Text(cleanResult ?? "")
@@ -175,9 +175,9 @@ struct GalleryView: View {
                         .font(.caption.weight(.bold))
                         .rotationEffect(.degrees(folded ? 0 : 90))
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(day.date.map { CardView.dayFormatter.string(from: $0) } ?? "Không rõ ngày")
+                        Text(day.date.map { CardView.dayFormatter.string(from: $0) } ?? tr("Không rõ ngày"))
                             .font(.headline)
-                        Text("\(day.items.count) tệp").font(.caption).foregroundStyle(.secondary)
+                        Text(tr("%@ tệp", "\(day.items.count)")).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 .contentShape(Rectangle())
@@ -185,7 +185,7 @@ struct GalleryView: View {
             .buttonStyle(.plain)
             Spacer()
             if selecting {
-                Button(wholeDay ? "Bỏ chọn" : "Chọn cả ngày") {
+                Button(wholeDay ? tr("Bỏ chọn") : tr("Chọn cả ngày")) {
                     if wholeDay { selected.subtract(ids) } else { selected.formUnion(ids) }
                 }
                 .font(.caption)
@@ -224,7 +224,7 @@ struct GalleryView: View {
         if selecting {
             let chosen = captures.items.filter { selected.contains($0.id) }
             HStack(spacing: 12) {
-                Text("Đã chọn \(chosen.count)").font(.subheadline)
+                Text(tr("Đã chọn %@", "\(chosen.count)")).font(.subheadline)
                 Spacer()
                 Button {
                     Task {
@@ -245,20 +245,20 @@ struct GalleryView: View {
                     if saving { ProgressView() } else { Image(systemName: "photo.on.rectangle.angled") }
                 }
                 .disabled(chosen.allSatisfy(\.inPhotos) || saving)
-                .accessibilityLabel("Lưu vào Ảnh")
+                .accessibilityLabel(tr("Lưu vào Ảnh"))
                 Button(role: .destructive) { confirmDelete = true } label: { Image(systemName: "trash") }
                     .disabled(chosen.isEmpty)
-                    .confirmationDialog("Xoá \(chosen.count) tệp?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                        Button("Xoá \(chosen.count) tệp", role: .destructive) {
+                    .confirmationDialog(tr("Xoá %@ tệp?", "\(chosen.count)"), isPresented: $confirmDelete, titleVisibility: .visible) {
+                        Button(tr("Xoá %@ tệp", "\(chosen.count)"), role: .destructive) {
                             let ids = selected
                             selected = []
                             Task { await captures.deleteItems(ids) }
                         }
-                        Button("Huỷ", role: .cancel) {}
+                        Button(tr("Huỷ"), role: .cancel) {}
                     } message: {
                         Text(chosen.contains(where: \.inPhotos)
-                             ? "Ảnh đã lưu trong Ảnh của iPhone sẽ bị xoá khỏi Ảnh (vào mục Đã xoá gần đây). Ảnh trên thẻ nhớ vẫn còn."
-                             : "Ảnh trên thẻ nhớ vẫn còn.")
+                             ? tr("Ảnh đã lưu trong Ảnh của iPhone sẽ bị xoá khỏi Ảnh (vào mục Đã xoá gần đây). Ảnh trên thẻ nhớ vẫn còn.")
+                             : tr("Ảnh trên thẻ nhớ vẫn còn."))
                     }
             }
             .buttonStyle(.bordered)
@@ -312,7 +312,7 @@ struct PhoneViewer: View {
             NavigationStack {
                 RAWEditView(editor: RAWEditor(url: i.url, looks: looks))
                     .toolbar {
-                        ToolbarItem(placement: .navigationBarLeading) { Button("Đóng") { editing = nil } }
+                        ToolbarItem(placement: .navigationBarLeading) { Button(tr("Đóng")) { editing = nil } }
                     }
             }
         }
@@ -350,12 +350,12 @@ struct PhoneViewer: View {
                 }
                 Spacer()
                 Button(role: .destructive) { confirmDelete = true } label: { Image(systemName: "trash") }
-                    .confirmationDialog("Xoá \(item.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                        Button(item.inPhotos ? "Xoá khỏi Ảnh của iPhone" : "Xoá khỏi app", role: .destructive) { delete(item) }
-                        Button("Huỷ", role: .cancel) {}
+                    .confirmationDialog(tr("Xoá %@?", "\(item.name)"), isPresented: $confirmDelete, titleVisibility: .visible) {
+                        Button(item.inPhotos ? tr("Xoá khỏi Ảnh của iPhone") : tr("Xoá khỏi app"), role: .destructive) { delete(item) }
+                        Button(tr("Huỷ"), role: .cancel) {}
                     } message: {
-                        Text(item.inPhotos ? "Ảnh vào mục Đã xoá gần đây của Ảnh. Ảnh trên thẻ nhớ vẫn còn."
-                                           : "Ảnh trên thẻ nhớ vẫn còn.")
+                        Text(item.inPhotos ? tr("Ảnh vào mục Đã xoá gần đây của Ảnh. Ảnh trên thẻ nhớ vẫn còn.")
+                                           : tr("Ảnh trên thẻ nhớ vẫn còn."))
                     }
                 Button {
                     Task {
@@ -369,7 +369,7 @@ struct PhoneViewer: View {
                     Button {
                         Task { _ = await captures.saveItemsToPhotos([item]) }
                     } label: { Image(systemName: "photo.on.rectangle.angled") }
-                        .accessibilityLabel("Lưu vào Ảnh")
+                        .accessibilityLabel(tr("Lưu vào Ảnh"))
                 }
                 if item.kind == .raw {
                     Button {
@@ -379,7 +379,7 @@ struct PhoneViewer: View {
                             busy = false
                         }
                     } label: {
-                        if busy { ProgressView() } else { Label("Chỉnh RAW", systemImage: "slider.horizontal.3") }
+                        if busy { ProgressView() } else { Label(tr("Chỉnh RAW"), systemImage: "slider.horizontal.3") }
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(busy)
@@ -418,7 +418,7 @@ private struct LargeImage: View {
             if let image {
                 Image(uiImage: image).resizable().scaledToFit()
             } else if item.kind == .video && !item.inPhotos {
-                Label("Video: mở bằng nút chia sẻ", systemImage: "video")
+                Label(tr("Video: mở bằng nút chia sẻ"), systemImage: "video")
                     .font(.footnote).foregroundStyle(.white)
             } else {
                 ProgressView().tint(.white)

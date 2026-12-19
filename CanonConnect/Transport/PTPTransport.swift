@@ -24,11 +24,11 @@ enum TransportError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .notConnected: return "Chưa kết nối máy ảnh."
-        case .badResponse: return "Máy ảnh trả về dữ liệu không đọc được."
-        case let .camera(code, op): return String(format: "Máy ảnh từ chối lệnh 0x%04X (mã 0x%04X).", op, code)
-        case .timeout: return "Máy ảnh không phản hồi."
-        case let .handshakeFailed(why): return "Không bắt tay được với máy ảnh: \(why)"
+        case .notConnected: return tr("Chưa kết nối máy ảnh.")
+        case .badResponse: return tr("Máy ảnh trả về dữ liệu không đọc được.")
+        case let .camera(code, op): return String(format: tr("Máy ảnh từ chối lệnh 0x%04X (mã 0x%04X)."), op, code)
+        case .timeout: return tr("Máy ảnh không phản hồi.")
+        case let .handshakeFailed(why): return tr("Không bắt tay được với máy ảnh: %@", "\(why)")
         }
     }
 }

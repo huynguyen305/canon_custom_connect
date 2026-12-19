@@ -1,0 +1,4 @@
+"NSCameraUsageDescription" = "Cần quyền này để điều khiển máy ảnh Canon cắm qua cáp USB-C.";
+"NSLocalNetworkUsageDescription" = "Kết nối với máy ảnh Canon qua Wi-Fi (chế độ EOS Utility) để chụp, xem live view và nhận ảnh.";
+"NSPhotoLibraryAddUsageDescription" = "Lưu ảnh và video chụp từ máy Canon vào thư viện Ảnh.";
+"NSPhotoLibraryUsageDescription" = "Lưu ảnh từ máy Canon vào Ảnh và hiện lại chúng trong app mà không giữ thêm một bản sao.";

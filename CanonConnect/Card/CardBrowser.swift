@@ -178,7 +178,7 @@ final class CardBrowser: ObservableObject {
             do {
                 let storages = PTPObjectInfo.uint32Array(try await t.run(PTPOp.getStorageIDs))
                     .filter { $0 & 0xFFFF != 0 } // logical storage present (card inserted)
-                if storages.isEmpty { self?.message = "Máy ảnh không báo thẻ nhớ nào." }
+                if storages.isEmpty { self?.message = tr("Máy ảnh không báo thẻ nhớ nào.") }
                 for storage in storages {
                     var folders: [(UInt32, String)] = [(0xFFFF_FFFF, "")]
                     while let (parent, _) = folders.popLast() {
@@ -205,7 +205,7 @@ final class CardBrowser: ObservableObject {
                 publish(true)
             } catch {
                 publish(true)
-                self?.message = "Đọc thẻ qua Wi-Fi bị gián đoạn: \(error.localizedDescription)"
+                self?.message = tr("Đọc thẻ qua Wi-Fi bị gián đoạn: %@", "\(error.localizedDescription)")
             }
             DebugLog.note("Card over Wi-Fi: \(found.count) files listed")
             self?.listing = nil
@@ -393,9 +393,9 @@ final class CardBrowser: ObservableObject {
         selected.subtract(deleted)
         deleted.forEach { thumbnails[$0] = nil; previews[$0] = nil }
         DebugLog.note("Card delete: \(deleted.count) deleted, \(protected) protected, \(failed) failed")
-        var parts = ["Đã xoá \(deleted.count) tệp khỏi thẻ."]
-        if protected > 0 { parts.append("\(protected) tệp đang được khoá bảo vệ trên máy ảnh nên không xoá.") }
-        if failed > 0 { parts.append("\(failed) tệp máy ảnh không cho xoá.") }
+        var parts = [tr("Đã xoá %@ tệp khỏi thẻ.", "\(deleted.count)")]
+        if protected > 0 { parts.append(tr("%@ tệp đang được khoá bảo vệ trên máy ảnh nên không xoá.", "\(protected)")) }
+        if failed > 0 { parts.append(tr("%@ tệp máy ảnh không cho xoá.", "\(failed)")) }
         message = parts.joined(separator: " ")
         return (deleted.count, protected + failed)
     }
@@ -426,8 +426,8 @@ final class CardBrowser: ObservableObject {
             }
             guard let self else { return }
             self.message = failures == 0
-                ? "Đã nhập \(queue.count) tệp."
-                : "Đã nhập \(queue.count - failures) tệp, \(failures) tệp lỗi."
+                ? tr("Đã nhập %@ tệp.", "\(queue.count)")
+                : tr("Đã nhập %@ tệp, %@ tệp lỗi.", "\(queue.count - failures)", "\(failures)")
             self.progress = nil
             self.importTask = nil
         }
@@ -471,7 +471,7 @@ final class CardBrowser: ObservableObject {
                 do {
                     data = try await t.run(PTPOp.getObject, [h])
                 } catch {
-                    message = "Không tải được \(entry.name): \(error.localizedDescription)"
+                    message = tr("Không tải được %@: %@", "\(entry.name)", "\(error.localizedDescription)")
                     return nil
                 }
             }
@@ -483,7 +483,7 @@ final class CardBrowser: ObservableObject {
                 try data.write(to: url, options: .atomic)
                 return url
             } catch {
-                message = "Không lưu được \(entry.name): \(error.localizedDescription)"
+                message = tr("Không lưu được %@: %@", "\(entry.name)", "\(error.localizedDescription)")
                 return nil
             }
         }
@@ -498,7 +498,7 @@ final class CardBrowser: ObservableObject {
             _ = file.requestDownload(options: options) { [weak self] filename, error in
                 Task { @MainActor in
                     if let error {
-                        self?.message = "Không tải được \(name): \(error.localizedDescription)"
+                        self?.message = tr("Không tải được %@: %@", "\(name)", "\(error.localizedDescription)")
                         cont.resume(returning: nil)
                     } else if let filename {
                         cont.resume(returning: CaptureCoordinator.folder.appendingPathComponent(filename))

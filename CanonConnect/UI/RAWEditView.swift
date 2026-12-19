@@ -17,36 +17,36 @@ struct RAWEditView: View {
             .frame(maxHeight: 320)
 
             Form {
-                Section("Sáng tối") {
-                    slider("Phơi sáng", $editor.adjustments.exposure, -3...3)
-                    slider("Tương phản", $editor.adjustments.contrast, -1...1)
-                    slider("Vùng sáng", $editor.adjustments.highlights, -1...0)
-                    slider("Vùng tối", $editor.adjustments.shadows, 0...1)
+                Section(tr("Sáng tối")) {
+                    slider(tr("Phơi sáng"), $editor.adjustments.exposure, -3...3)
+                    slider(tr("Tương phản"), $editor.adjustments.contrast, -1...1)
+                    slider(tr("Vùng sáng"), $editor.adjustments.highlights, -1...0)
+                    slider(tr("Vùng tối"), $editor.adjustments.shadows, 0...1)
                 }
-                Section("Màu") {
-                    slider("Nhiệt độ (K)", $editor.adjustments.temperature, 2000...12000)
+                Section(tr("Màu")) {
+                    slider(tr("Nhiệt độ (K)"), $editor.adjustments.temperature, 2000...12000)
                     slider("Tint", $editor.adjustments.tint, -150...150)
-                    slider("Bão hoà", $editor.adjustments.saturation, 0...2)
+                    slider(tr("Bão hoà"), $editor.adjustments.saturation, 0...2)
                     slider("Vibrance", $editor.adjustments.vibrance, -1...1)
                 }
-                Section("Đường cong") {
+                Section(tr("Đường cong")) {
                     ForEach(0..<5, id: \.self) { i in
-                        slider("Điểm \(i * 25)%", $editor.adjustments.curve[i], 0...1)
+                        slider(tr("Điểm %@%%", "\(i * 25)"), $editor.adjustments.curve[i], 0...1)
                     }
                 }
-                Section("Chi tiết") {
-                    slider("Độ nét", $editor.adjustments.sharpness, 0...2)
-                    slider("Giảm nhiễu sáng", $editor.adjustments.luminanceNR, 0...1)
-                    slider("Giảm nhiễu màu", $editor.adjustments.colorNR, 0...1)
+                Section(tr("Chi tiết")) {
+                    slider(tr("Độ nét"), $editor.adjustments.sharpness, 0...2)
+                    slider(tr("Giảm nhiễu sáng"), $editor.adjustments.luminanceNR, 0...1)
+                    slider(tr("Giảm nhiễu màu"), $editor.adjustments.colorNR, 0...1)
                 }
                 Section {
-                    Button("Xuất JPEG vào Ảnh") {
+                    Button(tr("Xuất JPEG vào Ảnh")) {
                         Task {
                             do {
                                 let url = try await editor.export()
-                                exportMessage = "Đã lưu \(url.lastPathComponent)"
+                                exportMessage = tr("Đã lưu %@", "\(url.lastPathComponent)")
                             } catch {
-                                exportMessage = "Xuất lỗi: \(error.localizedDescription)"
+                                exportMessage = tr("Xuất lỗi: %@", "\(error.localizedDescription)")
                             }
                         }
                     }

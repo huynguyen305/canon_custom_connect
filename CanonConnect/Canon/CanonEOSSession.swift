@@ -182,7 +182,7 @@ final class CanonEOSSession: ObservableObject {
         case let .objectAdded(ref), let .requestTransfer(ref):
             onNewObject?(ref)
         case .willSoonShutdown:
-            lastError = "Máy ảnh sắp tự tắt. Chạm nút chụp nửa chừng để giữ máy thức."
+            lastError = tr("Máy ảnh sắp tự tắt. Chạm nút chụp nửa chừng để giữ máy thức.")
         default:
             break
         }
@@ -202,8 +202,8 @@ final class CanonEOSSession: ObservableObject {
                 guard resp.code == 0x2019, attempt < 5 else {
                     DebugLog.note("Set \(prop) = \(value) -> \(DebugLog.hex(resp.code))")
                     lastError = resp.code == 0x2019
-                        ? "Máy ảnh đang bận, chưa đổi được. Thử lại sau giây lát."
-                        : "Máy ảnh không nhận giá trị này ở chế độ hiện tại."
+                        ? tr("Máy ảnh đang bận, chưa đổi được. Thử lại sau giây lát.")
+                        : tr("Máy ảnh không nhận giá trị này ở chế độ hiện tại.")
                     return
                 }
                 try? await Task.sleep(nanoseconds: 200_000_000)
@@ -432,7 +432,7 @@ final class CanonEOSSession: ObservableObject {
                         if self.liveOutput == .both, !self.wifiBothFailed {
                             // Over Wi-Fi the RP may only stream to the phone: stop asking for both.
                             self.wifiBothFailed = true
-                            self.lastError = "Qua Wi-Fi máy ảnh chỉ gửi live view về điện thoại, màn hình máy ảnh sẽ tắt."
+                            self.lastError = tr("Qua Wi-Fi máy ảnh chỉ gửi live view về điện thoại, màn hình máy ảnh sẽ tắt.")
                         }
                         DebugLog.note("Live view: no frame, re-sending EVF mode and output \(self.wifiOutput) (try \(rearmed))")
                         await self.setRetrying(.evfMode, 1)
@@ -446,7 +446,7 @@ final class CanonEOSSession: ObservableObject {
                 if misses > 100, !warned {
                     // Once per start: repeating it every few seconds only covers the picture.
                     warned = true
-                    self.lastError = "Live view không có hình. Thử tắt rồi bật lại."
+                    self.lastError = tr("Live view không có hình. Thử tắt rồi bật lại.")
                 }
             }
         }
@@ -558,6 +558,6 @@ final class CanonEOSSession: ObservableObject {
 
     func label(_ prop: CanonProp) -> String {
         guard let v = values[prop] else { return "—" }
-        return CanonValues.label(prop: prop, value: v)
+        return trLabel(prop: prop, value: v)
     }
 }

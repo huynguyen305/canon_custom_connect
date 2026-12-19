@@ -1,0 +1,4 @@
+"NSCameraUsageDescription" = "Needed to control the Canon camera connected with a USB-C cable.";
+"NSLocalNetworkUsageDescription" = "Connects to the Canon camera over Wi-Fi (EOS Utility mode) to shoot, show live view and receive photos.";
+"NSPhotoLibraryAddUsageDescription" = "Saves photos and videos from the Canon camera to Photos.";
+"NSPhotoLibraryUsageDescription" = "Saves photos from the Canon camera to Photos and shows them in the app without keeping a second copy.";

@@ -21,8 +21,8 @@ struct CardView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                Picker("Loại", selection: $card.filter) {
-                    ForEach(CardBrowser.Filter.allCases) { Text($0.rawValue).tag($0) }
+                Picker(tr("Loại"), selection: $card.filter) {
+                    ForEach(CardBrowser.Filter.allCases) { Text(tr($0.rawValue)).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
@@ -30,22 +30,22 @@ struct CardView: View {
                 if let n = card.listing {
                     HStack(spacing: 8) {
                         ProgressView()
-                        Text("Đang đọc thẻ qua Wi-Fi… \(n) ảnh").font(.caption)
+                        Text(tr("Đang đọc thẻ qua Wi-Fi… %@ ảnh", "\(n)")).font(.caption)
                     }
                     .padding(.top, 8)
                 } else if card.entries.isEmpty {
                     if model.session == nil {
                         VStack(spacing: 10) {
                             Image(systemName: "sdcard").font(.largeTitle).foregroundStyle(.secondary)
-                            Text("Chưa nối máy ảnh").font(.headline)
+                            Text(tr("Chưa nối máy ảnh")).font(.headline)
                             Button { model.selectedTab = .connect } label: {
-                                Label("Mở Kết nối", systemImage: "cable.connector")
+                                Label(tr("Mở Cài đặt"), systemImage: "cable.connector")
                             }
                             .buttonStyle(.borderedProminent)
                         }
                         .padding(.top, 60)
                     } else {
-                        Text("Thẻ chưa có ảnh nào, hoặc máy ảnh đang đọc thẻ.")
+                        Text(tr("Thẻ chưa có ảnh nào, hoặc máy ảnh đang đọc thẻ."))
                             .font(.footnote).foregroundStyle(.secondary).padding(.top, 40)
                     }
                 }
@@ -68,7 +68,7 @@ struct CardView: View {
                 }
                 .padding(.bottom, 80)
             }
-            .navigationTitle("Ảnh trên thẻ")
+            .navigationTitle(tr("Ảnh trên thẻ"))
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button { card.refresh() } label: { Image(systemName: "arrow.clockwise") }
@@ -81,13 +81,13 @@ struct CardView: View {
                             expanded = allFolded ? Set(card.days.map(\.id)) : []
                         }
                     } label: {
-                        Label(allFolded ? "Mở tất cả" : "Thu gọn",
+                        Label(allFolded ? tr("Mở tất cả") : tr("Thu gọn"),
                               systemImage: allFolded ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
                     }
                     .disabled(card.days.isEmpty)
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(selecting ? "Xong" : "Chọn") {
+                    Button(selecting ? "Xong" : tr("Chọn")) {
                         selecting.toggle()
                         if !selecting { card.selected = [] }
                     }
@@ -126,9 +126,9 @@ struct CardView: View {
                         .font(.caption.weight(.bold))
                         .rotationEffect(.degrees(folded ? 0 : 90))
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(day.date.map { Self.dayFormatter.string(from: $0) } ?? "Không rõ ngày")
+                        Text(day.date.map { Self.dayFormatter.string(from: $0) } ?? tr("Không rõ ngày"))
                             .font(.headline)
-                        Text("\(day.entries.count) tệp").font(.caption).foregroundStyle(.secondary)
+                        Text(tr("%@ tệp", "\(day.entries.count)")).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 .contentShape(Rectangle())
@@ -136,7 +136,7 @@ struct CardView: View {
             .buttonStyle(.plain)
             Spacer()
             if selecting {
-                Button(card.isWholeDaySelected(day) ? "Bỏ chọn" : "Chọn cả ngày") { card.toggleDay(day) }
+                Button(card.isWholeDaySelected(day) ? tr("Bỏ chọn") : tr("Chọn cả ngày")) { card.toggleDay(day) }
                     .font(.subheadline)
             }
         }
@@ -198,40 +198,40 @@ struct CardView: View {
             HStack {
                 ProgressView(value: Double(p.done), total: Double(max(p.total, 1)))
                 Text("\(p.done)/\(p.total)").font(.caption.monospacedDigit())
-                Button("Dừng") { card.cancelImport() }.font(.caption)
+                Button(tr("Dừng")) { card.cancelImport() }.font(.caption)
             }
             .padding()
             .background(.bar)
         } else if selecting {
             HStack {
-                Text("Đã chọn \(card.selected.count)").font(.subheadline)
+                Text(tr("Đã chọn %@", "\(card.selected.count)")).font(.subheadline)
                 Spacer()
                 Button(role: .destructive) { confirmDelete = true } label: {
                     Image(systemName: "trash")
                 }
                 .buttonStyle(.bordered)
                 .disabled(card.selected.isEmpty || card.deleting)
-                .confirmationDialog("Xoá \(card.selected.count) tệp khỏi thẻ nhớ?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                    Button("Xoá \(card.selected.count) tệp khỏi thẻ", role: .destructive) {
+                .confirmationDialog(tr("Xoá %@ tệp khỏi thẻ nhớ?", "\(card.selected.count)"), isPresented: $confirmDelete, titleVisibility: .visible) {
+                    Button(tr("Xoá %@ tệp khỏi thẻ", "\(card.selected.count)"), role: .destructive) {
                         Task { await card.delete(card.selected) }
                     }
-                    Button("Huỷ", role: .cancel) {}
+                    Button(tr("Huỷ"), role: .cancel) {}
                 } message: {
-                    Text("Các tệp sẽ bị xoá trên thẻ nhớ của máy ảnh và không lấy lại được. Ảnh đã lưu vào điện thoại vẫn còn.")
+                    Text(tr("Các tệp sẽ bị xoá trên thẻ nhớ của máy ảnh và không lấy lại được. Ảnh đã lưu vào điện thoại vẫn còn."))
                 }
                 Menu {
                     Button {
                         card.importSelected { url in await captures.importDownloaded(url: url) }
                     } label: {
-                        Label("Nguyên bản", systemImage: "photo")
+                        Label(tr("Nguyên bản"), systemImage: "photo")
                     }
                     Button {
                         card.importSelected(small: true) { url in await captures.importDownloaded(url: url) }
                     } label: {
-                        Label("Bản 3MP (nhẹ, nhanh hơn)", systemImage: "photo.badge.arrow.down")
+                        Label(tr("Bản 3MP (nhẹ, nhanh hơn)"), systemImage: "photo.badge.arrow.down")
                     }
                 } label: {
-                    Label("Nhập", systemImage: "square.and.arrow.down")
+                    Label(tr("Nhập"), systemImage: "square.and.arrow.down")
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(card.selected.isEmpty)
@@ -241,12 +241,12 @@ struct CardView: View {
         }
     }
 
-    static let dayFormatter: DateFormatter = {
+    static var dayFormatter: DateFormatter {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "vi_VN")
-        f.dateFormat = "EEEE, d MMMM yyyy"
+        f.locale = L10n.locale
+        f.dateFormat = L10n.language == .vi ? "EEEE, d MMMM yyyy" : "EEEE, MMMM d, yyyy"
         return f
-    }()
+    }
 }
 
 /// Full-screen viewer for photos on the card. Swipe between photos; nothing is saved to the
@@ -297,7 +297,7 @@ struct CardPhotoViewer: View {
                 ProgressView().tint(.white)
             }
             if e.kind == .video {
-                Label("Video: tải về để xem", systemImage: "video")
+                Label(tr("Video: tải về để xem"), systemImage: "video")
                     .font(.footnote).foregroundStyle(.white)
                     .padding(8).background(.black.opacity(0.6), in: Capsule())
             }
@@ -340,11 +340,11 @@ struct CardPhotoViewer: View {
                 }
                 .buttonStyle(.bordered)
                 .disabled(busy || card.deleting)
-                .confirmationDialog("Xoá \(entry.name) khỏi thẻ nhớ?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                    Button("Xoá khỏi thẻ", role: .destructive) { Task { await deleteCurrent(entry) } }
-                    Button("Huỷ", role: .cancel) {}
+                .confirmationDialog(tr("Xoá %@ khỏi thẻ nhớ?", "\(entry.name)"), isPresented: $confirmDelete, titleVisibility: .visible) {
+                    Button(tr("Xoá khỏi thẻ"), role: .destructive) { Task { await deleteCurrent(entry) } }
+                    Button(tr("Huỷ"), role: .cancel) {}
                 } message: {
-                    Text("Tệp sẽ bị xoá trên thẻ nhớ của máy ảnh và không lấy lại được.")
+                    Text(tr("Tệp sẽ bị xoá trên thẻ nhớ của máy ảnh và không lấy lại được."))
                 }
                 if busy {
                     ProgressView().tint(.white)
@@ -353,7 +353,7 @@ struct CardPhotoViewer: View {
                         Button {
                             card.download(entry, small: true) { url in await captures.importDownloaded(url: url) }
                         } label: {
-                            Label("Lưu 3MP", systemImage: "photo")
+                            Label(tr("Lưu 3MP"), systemImage: "photo")
                         }
                         .buttonStyle(.bordered)
                         .tint(.white)
@@ -361,7 +361,7 @@ struct CardPhotoViewer: View {
                     Button {
                         card.download(entry) { url in await captures.importDownloaded(url: url) }
                     } label: {
-                        Label(done ? "Lưu lại nguyên bản" : "Lưu nguyên bản",
+                        Label(done ? tr("Lưu lại nguyên bản") : tr("Lưu nguyên bản"),
                               systemImage: done ? "checkmark.circle" : "square.and.arrow.down")
                     }
                     .buttonStyle(.borderedProminent)
@@ -403,10 +403,10 @@ struct CardPhotoViewer: View {
         card.dropPreviews(except: Set(near.map(\.id)))
     }
 
-    static let time: DateFormatter = {
+    static var time: DateFormatter {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "vi_VN")
-        f.dateFormat = "HH:mm, d/M/yyyy"
+        f.locale = L10n.locale
+        f.dateFormat = L10n.language == .vi ? "HH:mm, d/M/yyyy" : "HH:mm, MMM d, yyyy"
         return f
-    }()
+    }
 }
