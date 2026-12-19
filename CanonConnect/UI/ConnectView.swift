@@ -73,9 +73,19 @@ struct ConnectView: View {
                     Text("Qua Wi-Fi ảnh vẫn tự về và live view vẫn chạy nhưng chậm hơn cáp. Xem ảnh trên thẻ chỉ dùng được qua cáp. Không dùng chế độ Smartphone của Camera Connect.")
                 }
 
+                Section {
+                    Picker("Máy ảnh tự tắt", selection: $model.cameraSleep) {
+                        ForEach(CameraSleep.allCases) { Text($0.label).tag($0) }
+                    }
+                } header: {
+                    Text("Nguồn máy ảnh")
+                } footer: {
+                    Text("Đổi cài đặt tự tắt (Auto power off) của máy ảnh trong lúc nối với app. Bấm Ngắt kết nối thì app trả lại cài đặt cũ; nếu mất kết nối giữa chừng, app trả lại ở lần nối sau khi anh chọn lại \"Theo cài đặt máy ảnh\". Không tự tắt sẽ tốn pin hơn.")
+                }
+
                 if model.session != nil {
                     Section {
-                        Button(role: .destructive) { model.disconnect() } label: {
+                        Button(role: .destructive) { Task { await model.disconnectRestoringCamera() } } label: {
                             Label("Ngắt kết nối", systemImage: "xmark.circle")
                         }
                     }

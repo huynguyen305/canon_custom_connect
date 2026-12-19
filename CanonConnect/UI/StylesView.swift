@@ -16,6 +16,10 @@ struct StylesView: View {
     @StateObject private var samples = SampleStore()
     @State private var pickerItem: PhotosPickerItem?
     @State private var useLatest = false
+    /// Photos from the library to style and save as new copies.
+    @State private var styleItems: [PhotosPickerItem] = []
+    @State private var styleProgress: String?
+    @State private var styleDone: String?
 
     private let columns = [GridItem(.adaptive(minimum: 104), spacing: 8)]
 
@@ -39,6 +43,16 @@ struct StylesView: View {
                         .pickerStyle(.segmented)
                         Text(saveModeHint).font(.caption2).foregroundStyle(.secondary)
                     }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        PhotosPicker(selection: $styleItems, maxSelectionCount: 30, matching: .images) {
+                            Label("Áp style này cho ảnh trong thư viện…", systemImage: "wand.and.stars")
+                        }
+                        .disabled(styleProgress != nil)
+                        Text(styleProgress ?? styleDone ?? "Chọn tối đa 30 ảnh bất kỳ (máy ảnh khác, điện thoại, ảnh tải về). App lưu thêm một bản JPEG đã áp style vào Ảnh, cùng ngày chụp với ảnh gốc; ảnh gốc giữ nguyên.")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack {
@@ -71,6 +85,10 @@ struct StylesView: View {
             }
             .onChange(of: samples.activeID) { _ in syncThumbBase() }
             .onChange(of: useLatest) { _ in syncThumbBase() }
+            .onChange(of: styleItems) { items in
+                guard !items.isEmpty else { return }
+                Task { await styleLibrary(items) }
+            }
             .onChange(of: pickerItem) { item in
                 guard let item else { return }
                 Task {
@@ -90,6 +108,27 @@ struct StylesView: View {
                 }
             }
         }
+    }
+
+    private func styleLibrary(_ items: [PhotosPickerItem]) async {
+        let total = items.count
+        styleProgress = "Đang đọc \(total) ảnh…"
+        guard await PhotoSaver.ensureAccess() else {
+            styleProgress = nil
+            styleItems = []
+            return
+        }
+        var datas: [Data] = []
+        for item in items {
+            if let d = try? await item.loadTransferable(type: Data.self) { datas.append(d) }
+        }
+        let name = looks.selection.name
+        let saved = await captures.styleLibraryPhotos(datas) { i in
+            styleProgress = "Đang áp \(name): \(i)/\(datas.count)…"
+        }
+        styleItems = []
+        styleProgress = nil
+        styleDone = "Đã lưu \(saved)/\(total) ảnh áp style \(name) vào Ảnh."
     }
 
     private var saveModeHint: String {

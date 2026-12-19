@@ -1,6 +1,7 @@
 import Foundation
 import CoreImage
 import ImageIO
+import UniformTypeIdentifiers
 import UIKit
 import EOSCore
 
@@ -102,6 +103,45 @@ final class CaptureCoordinator: ObservableObject {
         if toPhotos {
             try await PhotoSaver.savePhoto(data: out, uti: PhotoSaver.uti(forFileName: url.lastPathComponent))
         }
+    }
+
+    /// Applies the selected look to photos picked from the library (any camera or phone) and
+    /// saves each styled JPEG to Photos with the original's shooting date. Originals stay as they are.
+    /// Returns how many were saved.
+    func styleLibraryPhotos(_ photos: [Data], progress: @escaping (Int) -> Void) async -> Int {
+        var saved = 0
+        for (i, data) in photos.enumerated() {
+            progress(i + 1)
+            guard let input = CIImage(data: data, options: [.applyOrientationProperty: true]) else { continue }
+            let styled = looks.apply(input)
+            let date = Self.shootingDate(of: data)
+            let context = ciContext
+            let out: Data? = await Task.detached(priority: .userInitiated) {
+                guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+                return context.jpegRepresentation(of: styled, colorSpace: space,
+                    options: [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.92])
+            }.value
+            guard let out else { continue }
+            do {
+                try await PhotoSaver.savePhoto(data: out, uti: UTType.jpeg.identifier, creationDate: date)
+                saved += 1
+            } catch {
+                lastMessage = "Không lưu được ảnh đã áp style: \(error.localizedDescription)"
+            }
+        }
+        return saved
+    }
+
+    /// EXIF DateTimeOriginal ("yyyy:MM:dd HH:mm:ss", camera local time), if the file has one.
+    nonisolated static func shootingDate(of data: Data) -> Date? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any],
+              let text = exif[kCGImagePropertyExifDateTimeOriginal] as? String else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy:MM:dd HH:mm:ss"
+        return f.date(from: text)
     }
 
     /// Adds a file downloaded from the card browser to the in-app library and, when

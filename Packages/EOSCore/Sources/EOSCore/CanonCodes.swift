@@ -102,6 +102,8 @@ public enum CanonProp: UInt32, CaseIterable {
     case autoExposureModeDial = 0xD138
     case evfOutputDevice = 0xD1B0
     case evfMode = 0xD1B1
+    /// Auto power off in seconds (RP: 30, 60, 180, 300, 600; 0 = never).
+    case autoPowerOff = 0xD114
     /// Live view AF method (libgphoto2 "LvAfSystem"): face + tracking, zone, 1-point, ...
     case afMethod = 0xD1BA
     /// Battery detail block on newer bodies; format unknown, only logged.

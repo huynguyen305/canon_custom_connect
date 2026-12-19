@@ -16,6 +16,24 @@ enum AppTab: Hashable {
     case capture, gallery, card, styles, connect
 }
 
+/// How long the camera may stay idle before it turns itself off while connected.
+/// `.camera` leaves the camera's own menu setting alone.
+enum CameraSleep: Int, CaseIterable, Identifiable {
+    case camera = -1
+    case min3 = 180
+    case min10 = 600
+    case never = 0
+    var id: Int { rawValue }
+    var label: String {
+        switch self {
+        case .camera: return "Theo cài đặt máy ảnh"
+        case .min3: return "Sau 3 phút"
+        case .min10: return "Sau 10 phút"
+        case .never: return "Không tự tắt"
+        }
+    }
+}
+
 enum CaptureMode: String, CaseIterable, Identifiable {
     case photo = "ẢNH"
     case video = "VIDEO"
@@ -82,6 +100,13 @@ final class AppModel: ObservableObject {
         }
     }
     private var reconnectTask: Task<Void, Never>?
+    /// Camera auto power off while connected. The camera's own value is remembered and put back.
+    @Published var cameraSleep = CameraSleep(rawValue: UserDefaults.standard.object(forKey: "camera.sleep") as? Int ?? -1) ?? .camera {
+        didSet {
+            UserDefaults.standard.set(cameraSleep.rawValue, forKey: "camera.sleep")
+            if let s = session { Task { await applyCameraSleep(s) } }
+        }
+    }
 
     var isWiFi: Bool { session?.transport.kind == .wifi }
 
@@ -282,6 +307,7 @@ final class AppModel: ObservableObject {
         status = "Đã kết nối \(transport.displayName) qua \(transport.kind.rawValue)"
         _ = await PhotoSaver.ensureAccess()
         await s.start()
+        await applyCameraSleep(s)
         startBatteryPolling(s)
     }
 
@@ -299,6 +325,44 @@ final class AppModel: ObservableObject {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
             }
         }
+    }
+
+    // MARK: Camera auto power off
+
+    private static let originalSleepKey = "camera.sleepOriginal"
+
+    /// Sets the camera's auto power off to the user's choice, keeping the camera's own value in
+    /// UserDefaults; with "Theo cài đặt máy ảnh" it puts the saved value back.
+    func applyCameraSleep(_ s: CanonEOSSession) async {
+        let current = s.values[.autoPowerOff]
+        let saved = UserDefaults.standard.object(forKey: Self.originalSleepKey) as? Int
+        if cameraSleep == .camera {
+            guard let saved else { return }
+            if current != UInt32(saved) {
+                await s.set(.autoPowerOff, UInt32(saved))
+                DebugLog.note("Auto power off restored to \(saved) s")
+            }
+            UserDefaults.standard.removeObject(forKey: Self.originalSleepKey)
+        } else {
+            if saved == nil, let current {
+                UserDefaults.standard.set(Int(current), forKey: Self.originalSleepKey)
+            }
+            let want = UInt32(cameraSleep.rawValue)
+            if current != want {
+                await s.set(.autoPowerOff, want)
+                DebugLog.note("Auto power off -> \(want) s (camera had \(current.map(String.init) ?? "?"))")
+            }
+        }
+    }
+
+    /// Disconnect button: puts the camera's auto power off back first, then disconnects.
+    func disconnectRestoringCamera() async {
+        if let s = session, let saved = UserDefaults.standard.object(forKey: Self.originalSleepKey) as? Int {
+            await s.set(.autoPowerOff, UInt32(saved))
+            UserDefaults.standard.removeObject(forKey: Self.originalSleepKey)
+            DebugLog.note("Auto power off restored to \(saved) s before disconnect")
+        }
+        disconnect()
     }
 
     func disconnect(message: String = "Đã ngắt kết nối") {

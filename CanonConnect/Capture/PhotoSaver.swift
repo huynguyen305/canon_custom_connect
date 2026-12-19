@@ -18,6 +18,17 @@ enum PhotoSaver {
         }
     }
 
+    /// Saves a photo with an explicit date, so a styled copy of an old picture sits next to it.
+    static func savePhoto(data: Data, uti: String?, creationDate: Date?) async throws {
+        try await PHPhotoLibrary.shared().performChanges {
+            let req = PHAssetCreationRequest.forAsset()
+            req.creationDate = creationDate
+            let opts = PHAssetResourceCreationOptions()
+            opts.uniformTypeIdentifier = uti
+            req.addResource(with: .photo, data: data, options: opts)
+        }
+    }
+
     static func saveVideo(at url: URL) async throws {
         try await PHPhotoLibrary.shared().performChanges {
             let req = PHAssetCreationRequest.forAsset()
