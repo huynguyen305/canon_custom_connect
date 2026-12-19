@@ -20,65 +20,41 @@ struct StylesView: View {
     @State private var styleItems: [PhotosPickerItem] = []
     @State private var styleProgress: String?
     @State private var styleDone: String?
+    @State private var split = false
+    @State private var fullScreen = false
+    @State private var showSamples = false
+    @State private var showOptions = false
 
     private let columns = [GridItem(.adaptive(minimum: 104), spacing: 8)]
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 10) {
-                    StylePreview(selection: looks.selection, sourceURL: previewURL)
-                        .frame(height: 220)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+            VStack(spacing: 0) {
+                // The big picture stays put while styles are tried below, like Lightroom's presets.
+                StyleStage(selection: looks.selection, sourceURL: previewURL, split: $split)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: stageHeight)
+                    .onTapGesture(count: 2) { fullScreen = true }
+                stageBar
+                ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
-                        Text(looks.selection.name).font(.headline)
-                        Spacer()
+                        familyChip("Của tôi (.cube)")
+                        ForEach(looks.families, id: \.self) { familyChip($0) }
                     }
-                    sampleRow
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Sau khi chụp, lưu vào Ảnh:").font(.footnote)
-                        Picker("Lưu", selection: $looks.saveMode) {
-                            ForEach(StyleSaveMode.allCases) { Text($0.label).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        Text(saveModeHint).font(.caption2).foregroundStyle(.secondary)
-                    }
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        PhotosPicker(selection: $styleItems, maxSelectionCount: 30, matching: .images) {
-                            Label("Áp style này cho ảnh trong thư viện…", systemImage: "wand.and.stars")
-                        }
-                        .disabled(styleProgress != nil)
-                        Text(styleProgress ?? styleDone ?? "Chọn tối đa 30 ảnh bất kỳ (máy ảnh khác, điện thoại, ảnh tải về). App lưu thêm một bản JPEG đã áp style vào Ảnh, cùng ngày chụp với ảnh gốc; ảnh gốc giữ nguyên.")
-                            .font(.caption2).foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack {
-                            familyChip("Của tôi (.cube)")
-                            ForEach(looks.families, id: \.self) { familyChip($0) }
-                        }
-                    }
-
-                    if family == "Của tôi (.cube)" {
-                        LazyVGrid(columns: columns, spacing: 10) {
-                            ForEach(looks.imported) { lut in
-                                tile(name: lut.name, image: nil, selection: .imported(lut))
-                            }
-                        }
-                        Button("Nhập file .cube…") { importing = true }
-                        if let importError { Text(importError).font(.caption).foregroundStyle(.orange) }
-                    } else {
-                        LazyVGrid(columns: columns, spacing: 10) {
-                            tile(look: .neutral)
-                            ForEach(looks.looks(in: family)) { tile(look: $0) }
-                        }
-                    }
+                    .padding(.horizontal)
                 }
-                .padding(.horizontal)
+                .padding(.vertical, 6)
+                styleStrip
+                Spacer(minLength: 0)
             }
             .navigationTitle("Style màu (\(looks.builtIn.count))")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button { showOptions = true } label: { Image(systemName: "slider.horizontal.3") }
+                        .accessibilityLabel("Tuỳ chọn style")
+                }
+            }
             .onAppear {
                 if family.isEmpty { family = looks.families.first ?? "" }
                 syncThumbBase()
@@ -107,7 +83,129 @@ struct StylesView: View {
                     importError = "Không đọc được file: \(error.localizedDescription)"
                 }
             }
+            .sheet(isPresented: $showSamples) {
+                NavigationStack {
+                    ScrollView { sampleRow.padding() }
+                        .navigationTitle("Ảnh mẫu")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { Button("Xong") { showSamples = false } }
+                }
+                .presentationDetents([.height(220)])
+            }
+            .sheet(isPresented: $showOptions) { optionsSheet }
+            .fullScreenCover(isPresented: $fullScreen) {
+                ZStack(alignment: .topLeading) {
+                    Color.black.ignoresSafeArea()
+                    ZoomableStage(selection: looks.selection, sourceURL: previewURL)
+                        .ignoresSafeArea()
+                    Button { fullScreen = false } label: {
+                        Image(systemName: "xmark").font(.headline).foregroundStyle(.white)
+                            .frame(width: 40, height: 40).background(.black.opacity(0.5), in: Circle())
+                    }
+                    .padding()
+                }
+                .environmentObject(looks)
+            }
         }
+    }
+
+    private var stageHeight: CGFloat {
+        min(UIScreen.main.bounds.height * 0.46, UIScreen.main.bounds.width * 0.9)
+    }
+
+    /// Style name, compare and full-screen controls under the picture.
+    private var stageBar: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(looks.selection.name).font(.headline).lineLimit(1)
+                Text(split ? "Kéo vạch để so trước và sau" : "Giữ ngón tay trên ảnh để xem ảnh gốc")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button { showSamples = true } label: { Image(systemName: "photo.stack") }
+                .accessibilityLabel("Đổi ảnh mẫu")
+            Button { withAnimation { split.toggle() } } label: {
+                Image(systemName: split ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")
+            }
+            .accessibilityLabel("So sánh trước sau")
+            Button { fullScreen = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
+                .accessibilityLabel("Xem toàn màn hình")
+        }
+        .font(.title3)
+        .padding(.horizontal)
+        .padding(.top, 8)
+    }
+
+    /// One row of style tiles for the chosen family, scrolled sideways so the picture stays in view.
+    @ViewBuilder
+    private var styleStrip: some View {
+        if family == "Của tôi (.cube)" {
+            VStack(alignment: .leading, spacing: 6) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 8) {
+                        ForEach(looks.imported) { lut in
+                            tile(name: lut.name, image: nil, selection: .imported(lut))
+                        }
+                        Button { importing = true } label: {
+                            VStack(spacing: 4) {
+                                Image(systemName: "plus").font(.title2)
+                                Text("Nhập .cube").font(.caption2)
+                            }
+                            .frame(width: 88, height: 88)
+                            .background(RoundedRectangle(cornerRadius: 8).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4])))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal)
+                }
+                if let importError { Text(importError).font(.caption).foregroundStyle(.orange).padding(.horizontal) }
+            }
+        } else {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 8) {
+                        tile(look: .neutral)
+                        ForEach(looks.looks(in: family)) { tile(look: $0).id($0.id) }
+                    }
+                    .padding(.horizontal)
+                }
+                .onAppear {
+                    if case .builtIn(let r) = looks.selection { proxy.scrollTo(r.id, anchor: .center) }
+                }
+            }
+        }
+    }
+
+    /// Settings that used to fill the tab: what to save after a shot, and styling library photos.
+    private var optionsSheet: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Lưu", selection: $looks.saveMode) {
+                        ForEach(StyleSaveMode.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } header: {
+                    Text("Sau khi chụp, lưu vào Ảnh")
+                } footer: {
+                    Text(saveModeHint)
+                }
+                Section {
+                    PhotosPicker(selection: $styleItems, maxSelectionCount: 30, matching: .images) {
+                        Label("Áp \(looks.selection.name) cho ảnh trong thư viện…", systemImage: "wand.and.stars")
+                    }
+                    .disabled(styleProgress != nil)
+                    if let line = styleProgress ?? styleDone { Text(line).font(.caption) }
+                } footer: {
+                    Text("Tối đa 30 ảnh. App lưu thêm một bản JPEG đã áp style vào Ảnh, cùng ngày chụp với ảnh gốc; ảnh gốc giữ nguyên.")
+                }
+            }
+            .navigationTitle("Tuỳ chọn style")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Xong") { showOptions = false } }
+        }
+        .presentationDetents([.medium, .large])
     }
 
     private func styleLibrary(_ items: [PhotosPickerItem]) async {
@@ -226,7 +324,7 @@ struct StylesView: View {
     private func tile(name: String, image: CGImage?, selection: LookStore.Selection) -> some View {
         let isOn = looks.selection == selection
         return Button {
-            looks.selection = selection
+            withAnimation(.easeOut(duration: 0.15)) { looks.selection = selection }
         } label: {
             VStack(spacing: 4) {
                 ZStack {
@@ -237,10 +335,11 @@ struct StylesView: View {
                         Image(systemName: "camera.filters").foregroundStyle(.secondary)
                     }
                 }
-                .frame(height: 70)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(isOn ? Color.accentColor : .clear, lineWidth: 3))
+                .frame(width: 88, height: 88)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(isOn ? Color.accentColor : .clear, lineWidth: 3))
                 Text(name).font(.caption2).lineLimit(2).multilineTextAlignment(.center)
+                    .frame(width: 88, height: 28, alignment: .top)
                     .foregroundStyle(isOn ? Color.accentColor : .primary)
             }
         }
@@ -325,6 +424,127 @@ private struct SampleThumb: View {
             } else {
                 image = SampleScene.make(width: 144, height: 108)
             }
+        }
+    }
+}
+
+/// Large before/after picture for the Styles tab. Hold a finger on it to see the original;
+/// in split mode a draggable line shows the original on the left and the style on the right.
+struct StyleStage: View {
+    @EnvironmentObject var looks: LookStore
+    let selection: LookStore.Selection
+    let sourceURL: URL?
+    @Binding var split: Bool
+    var maxPixel = 1400
+
+    @State private var base: CIImage?
+    @State private var original: CGImage?
+    @State private var styled: CGImage?
+    @State private var holding = false
+    @State private var divider: CGFloat = 0.5
+    private static let context = CIContext()
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                Color.black
+                if let styled {
+                    Image(decorative: styled, scale: 1).resizable().scaledToFit()
+                }
+                if let original, holding || split {
+                    Image(decorative: original, scale: 1).resizable().scaledToFit()
+                        .mask(alignment: .leading) {
+                            Rectangle().frame(width: split && !holding ? geo.size.width * divider : geo.size.width)
+                        }
+                }
+                if split && !holding {
+                    Rectangle().fill(.white).frame(width: 2)
+                        .position(x: geo.size.width * divider, y: geo.size.height / 2)
+                    Circle().fill(.white).frame(width: 28, height: 28)
+                        .overlay(Image(systemName: "arrow.left.and.right").font(.caption.bold()).foregroundStyle(.black))
+                        .position(x: geo.size.width * divider, y: geo.size.height / 2)
+                        .gesture(DragGesture().onChanged { g in
+                            divider = max(0.02, min(0.98, g.location.x / geo.size.width))
+                        })
+                }
+                VStack {
+                    HStack {
+                        if split && !holding { badge("GỐC") }
+                        Spacer()
+                        badge(holding ? "GỐC" : "STYLE")
+                    }
+                    Spacer()
+                }
+                .padding(8)
+                if styled == nil { ProgressView().tint(.white) }
+            }
+            .contentShape(Rectangle())
+            .onLongPressGesture(minimumDuration: 0.12, maximumDistance: 30, pressing: { pressing in
+                if !split { holding = pressing }
+            }, perform: {})
+        }
+        .clipped()
+        .task(id: sourceURL?.path ?? "scene") { await loadBase() }
+        .task(id: "\(selection.id)|\(sourceURL?.path ?? "scene")|\(base == nil)") { renderStyled() }
+    }
+
+    private func badge(_ text: String) -> some View {
+        Text(text).font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(.black.opacity(0.55), in: Capsule())
+    }
+
+    private func loadBase() async {
+        let url = sourceURL
+        let size = maxPixel
+        let cg: CGImage? = await Task.detached(priority: .userInitiated) {
+            if let url { return SampleStore.loadImage(url, maxPixel: size) }
+            return SampleScene.make(width: 900, height: 600)
+        }.value
+        if let cg {
+            base = CIImage(cgImage: cg)
+            original = cg
+        } else {
+            let chart = StylePreview.testChart()
+            base = chart
+            original = Self.context.createCGImage(chart, from: chart.extent)
+        }
+        renderStyled()
+    }
+
+    private func renderStyled() {
+        guard let base else { return }
+        let out = looks.apply(base, selection: selection)
+        styled = Self.context.createCGImage(out, from: base.extent)
+    }
+}
+
+/// Full-screen version of the stage with pinch to zoom; hold to see the original.
+struct ZoomableStage: View {
+    let selection: LookStore.Selection
+    let sourceURL: URL?
+    @State private var scale: CGFloat = 1
+    @State private var lastScale: CGFloat = 1
+    @State private var split = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            StyleStage(selection: selection, sourceURL: sourceURL, split: $split, maxPixel: 2400)
+                .scaleEffect(scale)
+                .gesture(MagnificationGesture()
+                    .onChanged { v in scale = max(1, min(5, lastScale * v)) }
+                    .onEnded { _ in lastScale = scale })
+                .onTapGesture(count: 2) { withAnimation { scale = 1; lastScale = 1 } }
+            HStack {
+                Text(selection.name).font(.headline).foregroundStyle(.white)
+                Spacer()
+                Button { withAnimation { split.toggle() } } label: {
+                    Image(systemName: split ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")
+                        .font(.title3).foregroundStyle(.white)
+                }
+            }
+            .padding()
+            .background(.black)
         }
     }
 }

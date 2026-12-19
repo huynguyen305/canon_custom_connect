@@ -160,7 +160,7 @@ final class CaptureCoordinator: ObservableObject {
     /// "Lưu vào Ảnh" is on, to Photos. Card imports keep the original (no style applied).
     func importDownloaded(url: URL) async {
         let kind = CapturedFileKind.classify(name: url.lastPathComponent, format: nil)
-        items.insert(CapturedItem(id: url.path, url: url, kind: kind, date: Date()), at: 0)
+        items.insert(CapturedItem(id: url.path, url: url, kind: kind, date: Self.exifDate(url) ?? Date()), at: 0)
         guard saveToPhotos, kind != .other else { return }
         do {
             if kind == .video {
@@ -174,13 +174,58 @@ final class CaptureCoordinator: ObservableObject {
         }
     }
 
+    // MARK: Library on the phone
+
+    /// Removes files from the app's own library (not from Photos, not from the card).
+    func deleteItems(_ ids: Set<String>) {
+        for item in items where ids.contains(item.id) {
+            try? FileManager.default.removeItem(at: item.url)
+        }
+        items.removeAll { ids.contains($0.id) }
+        lastMessage = "Đã xoá \(ids.count) tệp khỏi app."
+    }
+
+    /// Copies files from the app's library into Photos. Returns how many were saved.
+    func saveItemsToPhotos(_ chosen: [CapturedItem]) async -> Int {
+        guard await PhotoSaver.ensureAccess() else { return 0 }
+        var saved = 0
+        for item in chosen {
+            do {
+                if item.kind == .video {
+                    try await PhotoSaver.saveVideo(at: item.url)
+                } else {
+                    let data = try Data(contentsOf: item.url)
+                    try await PhotoSaver.savePhoto(data: data, uti: PhotoSaver.uti(forFileName: item.url.lastPathComponent))
+                }
+                saved += 1
+            } catch {
+                DebugLog.note("Save \(item.url.lastPathComponent) to Photos failed: \(error.localizedDescription)")
+            }
+        }
+        lastMessage = "Đã lưu \(saved)/\(chosen.count) tệp vào Ảnh."
+        return saved
+    }
+
+    /// Shooting date from the file's EXIF (reads the header only), for grouping by day.
+    nonisolated static func exifDate(_ url: URL) -> Date? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any],
+              let text = exif[kCGImagePropertyExifDateTimeOriginal] as? String else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy:MM:dd HH:mm:ss"
+        return f.date(from: text)
+    }
+
     func reloadFromDisk() {
         let fm = FileManager.default
         let urls = (try? fm.contentsOfDirectory(at: Self.folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
         items = urls.compactMap { url in
             let kind = CapturedFileKind.classify(name: url.lastPathComponent, format: nil)
             guard kind != .other else { return nil }
-            let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let date = Self.exifDate(url)
+                ?? (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
             return CapturedItem(id: url.path, url: url, kind: kind, date: date)
         }
         .sorted { $0.date > $1.date }

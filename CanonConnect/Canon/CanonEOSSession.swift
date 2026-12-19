@@ -74,6 +74,12 @@ final class CanonEOSSession: ObservableObject {
     var preferFrameRate = true
     /// Over Wi-Fi the RP gave no frames with live view sent to both screens.
     private var wifiBothFailed = false
+    /// Bumped on every start and stop. A live view loop runs only while its own number is current:
+    /// in 0.5.5 two starts raced, the older loop was orphaned and kept asking for frames after
+    /// live view moved to the camera screen, which made the camera show BUSY and refuse its own
+    /// buttons (log of 2026-12-19, 16:23).
+    private var liveGeneration = 0
+    private var liveStarting = false
     private var wifiOutput: CanonEVFOutput { liveOutput == .both && !wifiBothFailed ? .both : .host }
     /// Groundglass sends three parameters over PTP/IP; USB keeps the one that works there.
     private var viewFinderParams: [UInt32] { transport.kind == .wifi ? [0x0020_0000, 0, 0] : [0x0020_0000] }
@@ -343,7 +349,11 @@ final class CanonEOSSession: ObservableObject {
         liveOutput = output
         DebugLog.note("Live view output -> \(output)")
         if output == .camera {
-            if isLiveViewOn { await stopLiveView() }
+            if isLiveViewOn {
+                await stopLiveView()
+            } else if values[.evfOutputDevice] != CanonEVFOutput.camera.rawValue {
+                await set(.evfOutputDevice, CanonEVFOutput.camera.rawValue)
+            }
         } else if isLiveViewOn {
             await set(.evfOutputDevice, output.rawValue)
         } else {
@@ -352,7 +362,9 @@ final class CanonEOSSession: ObservableObject {
     }
 
     func startLiveView() async {
-        guard !isLiveViewOn, liveOutput != .camera else { return }
+        guard !isLiveViewOn, !liveStarting, liveOutput != .camera else { return }
+        liveStarting = true
+        defer { liveStarting = false }
         // Wait for start() (up to 20 s): commands sent before remote mode is set are refused.
         for _ in 0..<200 where !isReady { try? await Task.sleep(nanoseconds: 100_000_000) }
         guard !isLiveViewOn else { return }
@@ -374,16 +386,21 @@ final class CanonEOSSession: ObservableObject {
         if let r = try? await transport.execute(PTPOperation(CanonOp.setRequestRollingPitchingLevel, [1]), sending: nil) {
             DebugLog.note("RequestRollingPitchingLevel 1 -> \(DebugLog.hex(r.response.code))")
         }
+        guard liveOutput != .camera else { return }
         isLiveViewOn = true
+        liveGeneration += 1
+        let generation = liveGeneration
+        liveTask?.cancel()
         liveTask = Task { [weak self] in
             var misses = 0
             var rearmed = 0
             var loggedCode: UInt16?
+            var warned = false
             while !Task.isCancelled {
-                guard let self else { return }
+                guard let self, self.liveGeneration == generation, self.liveOutput != .camera else { return }
                 do {
                     let (resp, data) = try await self.transport.execute(
-                        PTPOperation(CanonOp.getViewFinderData, viewFinderParams), sending: nil)
+                        PTPOperation(CanonOp.getViewFinderData, self.viewFinderParams), sending: nil)
                     if !resp.isOK, resp.code != loggedCode {
                         loggedCode = resp.code
                         DebugLog.note("Live view frame refused: \(DebugLog.hex(resp.code))")
@@ -415,7 +432,7 @@ final class CanonEOSSession: ObservableObject {
                 }
                 // No frame for about 1.5 s: ask the camera again to send live view here. Over
                 // Wi-Fi the RP sometimes drops the output setting right after connecting.
-                if misses == 50, rearmed < 3 {
+                if misses % 100 == 50, rearmed < 3 {
                     rearmed += 1
                     if self.transport.kind == .wifi {
                         if self.liveOutput == .both, !self.wifiBothFailed {
@@ -432,9 +449,10 @@ final class CanonEOSSession: ObservableObject {
                         await self.set(.evfOutputDevice, self.liveOutput.rawValue)
                     }
                 }
-                if misses > 100 {
+                if misses > 100, !warned {
+                    // Once per start: repeating it every few seconds only covers the picture.
+                    warned = true
                     self.lastError = "Live view không có hình. Thử tắt rồi bật lại."
-                    misses = 0
                 }
             }
         }
@@ -503,6 +521,7 @@ final class CanonEOSSession: ObservableObject {
     }
 
     func stopLiveView() async {
+        liveGeneration += 1
         liveTask?.cancel()
         liveTask = nil
         isLiveViewOn = false

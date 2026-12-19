@@ -8,7 +8,10 @@ struct CardView: View {
     @EnvironmentObject var captures: CaptureCoordinator
     @State private var selecting = false
     /// Days the user folded away. Folded days show only their header.
-    @State private var collapsed: Set<String> = []
+    /// Days the user opened. Only the newest day starts open, so the tab shows recent shots
+    /// at once and loads no thumbnails for older days until they are opened.
+    @State private var expanded: Set<String> = []
+    @State private var seeded = false
     /// The photo open in the viewer. Opening a photo downloads nothing.
     @State private var viewing: CardBrowser.Entry?
     @State private var confirmDelete = false
@@ -41,7 +44,7 @@ struct CardView: View {
                 LazyVStack(alignment: .leading, spacing: 12, pinnedViews: [.sectionHeaders]) {
                     ForEach(card.days) { day in
                         Section {
-                            if !collapsed.contains(day.id) {
+                            if expanded.contains(day.id) {
                                 LazyVGrid(columns: columns, spacing: 2) {
                                     ForEach(day.entries) { entry in cell(entry) }
                                 }
@@ -59,10 +62,10 @@ struct CardView: View {
                     Button { card.refresh() } label: { Image(systemName: "arrow.clockwise") }
                 }
                 ToolbarItem(placement: .navigationBarLeading) {
-                    let allFolded = !card.days.isEmpty && card.days.allSatisfy { collapsed.contains($0.id) }
+                    let allFolded = !card.days.isEmpty && card.days.allSatisfy { !expanded.contains($0.id) }
                     Button {
                         withAnimation(.easeInOut(duration: 0.2)) {
-                            collapsed = allFolded ? [] : Set(card.days.map(\.id))
+                            expanded = allFolded ? Set(card.days.map(\.id)) : []
                         }
                     } label: {
                         Label(allFolded ? "Mở tất cả" : "Thu gọn",
@@ -79,7 +82,10 @@ struct CardView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) { importBar }
-            .onAppear { model.prepareCardForWiFi() }
+            .onAppear { model.prepareCard(); seedExpansion() }
+            .onChange(of: model.session?.transport.displayName) { _ in model.prepareCard() }
+            .onChange(of: card.days.first?.id) { _ in seedExpansion() }
+            .onChange(of: card.entries.isEmpty) { empty in if empty { seeded = false; expanded = [] } }
             .fullScreenCover(item: $viewing) { entry in
                 CardPhotoViewer(entries: card.days.flatMap(\.entries), startID: entry.id)
                     .environmentObject(card)
@@ -88,12 +94,18 @@ struct CardView: View {
         }
     }
 
+    private func seedExpansion() {
+        guard !seeded, let first = card.days.first else { return }
+        seeded = true
+        expanded = [first.id]
+    }
+
     private func header(_ day: CardBrowser.Day) -> some View {
-        let folded = collapsed.contains(day.id)
+        let folded = !expanded.contains(day.id)
         return HStack {
             Button {
                 withAnimation(.easeInOut(duration: 0.2)) {
-                    if folded { collapsed.remove(day.id) } else { collapsed.insert(day.id) }
+                    if folded { expanded.insert(day.id) } else { expanded.remove(day.id) }
                 }
             } label: {
                 HStack(spacing: 8) {

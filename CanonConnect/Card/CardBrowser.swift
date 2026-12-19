@@ -61,6 +61,19 @@ final class CardBrowser: ObservableObject {
     @Published private(set) var previews: [String: UIImage] = [:]
 
     var isWiFi: Bool { transport != nil }
+    var isAttached: Bool { transport != nil || camera != nil }
+    private var refreshTask: Task<Void, Never>?
+
+    /// Catalog changes come one file at a time while ImageCaptureCore reads the card; rebuilding
+    /// and sorting the whole list for each was slow. Coalesce them and skip when not attached.
+    func scheduleRefresh() {
+        guard camera != nil, refreshTask == nil else { return }
+        refreshTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            self?.refreshTask = nil
+            self?.refresh()
+        }
+    }
 
     private weak var camera: ICCameraDevice?
     private var transport: PTPTransport?

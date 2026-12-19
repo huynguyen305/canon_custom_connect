@@ -129,7 +129,9 @@ final class AppModel: ObservableObject {
                 self.disconnect(message: "Đã rút cáp")
             }
         }
-        usb.onCatalogChanged = { [weak self] _ in Task { @MainActor in self?.card.refresh() } }
+        // ImageCaptureCore reads the card's list by itself; the app only looks at it once the
+        // Card tab is open, and then at most a few times a second.
+        usb.onCatalogChanged = { [weak self] _ in Task { @MainActor in self?.card.scheduleRefresh() } }
     }
 
     // MARK: Connection
@@ -280,10 +282,16 @@ final class AppModel: ObservableObject {
 
     /// Card tab over Wi-Fi: start reading the card only when the tab is opened, so the listing
     /// does not slow live view down.
-    func prepareCardForWiFi() {
-        guard let s = session, s.transport.kind == .wifi, !card.isWiFi else { return }
-        card.attach(transport: s.transport)
+    func prepareCard() {
+        guard let s = session, !card.isAttached else { return }
+        if s.transport.kind == .wifi {
+            card.attach(transport: s.transport)
+        } else if let cam = usbCamera {
+            card.attach(cam, ptp: s.transport)
+        }
     }
+
+    private weak var usbCamera: ICCameraDevice?
 
     /// Forgets this phone's pairing identity so the camera asks again on the next connection.
     func forgetWiFiPairing() {
@@ -295,7 +303,7 @@ final class AppModel: ObservableObject {
         stopReconnecting()
         if isWiFi { disconnect(message: "Chuyển sang cáp USB-C") }
         let t = USBPTPTransport(camera: cam)
-        card.attach(cam, ptp: t)
+        usbCamera = cam
         await begin(with: t)
     }
 

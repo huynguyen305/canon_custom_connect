@@ -4,36 +4,39 @@ import SwiftUI
 /// Wi-Fi came back in 0.5 with the discovery step EOS Utility performs before pairing.
 struct ConnectView: View {
     @EnvironmentObject var model: AppModel
-    @State private var showWiFiHelp = false
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Text(model.status).font(.callout)
-                }
-                Section {
-                    Button {
-                        model.connectUSB()
-                    } label: {
-                        Label("Kết nối qua cáp USB-C", systemImage: "cable.connector")
+                    HStack(spacing: 10) {
+                        Image(systemName: statusSymbol)
+                            .foregroundStyle(model.session != nil ? .green : .secondary)
+                        Text(model.status).font(.callout)
                     }
-                    Text("Cắm cáp từ cổng USB-C của EOS RP vào iPhone, bật máy ảnh rồi bấm nút trên. Lần đầu iOS hỏi quyền: chọn Cho phép.")
-                        .font(.caption).foregroundStyle(.secondary)
-                } header: {
-                    Text("Cáp USB-C")
+                    if model.reconnecting {
+                        HStack {
+                            ProgressView()
+                            Text("Đang chờ máy ảnh bật lại").font(.callout)
+                            Spacer()
+                            Button("Dừng") { model.stopReconnecting() }
+                        }
+                    }
+                    if model.session != nil {
+                        Button(role: .destructive) { Task { await model.disconnectRestoringCamera() } } label: {
+                            Label("Ngắt kết nối", systemImage: "xmark.circle")
+                        }
+                    }
                 }
 
-                if model.reconnecting {
-                    Section {
-                        HStack(spacing: 10) {
-                            ProgressView()
-                            Text("Đang chờ máy ảnh bật lại. Khi máy lên Wi-Fi, app tự nối tiếp, không cần ghép đôi lại.")
-                                .font(.callout)
-                        }
-                        Button("Dừng chờ", role: .cancel) { model.stopReconnecting() }
+                Section {
+                    Button { model.connectUSB() } label: {
+                        Label("Kết nối qua cáp USB-C", systemImage: "cable.connector")
                     }
+                } header: {
+                    InfoHeader(title: "Cáp USB-C", info: "Cắm cáp từ cổng USB-C của EOS RP vào iPhone, bật máy ảnh rồi bấm Kết nối. Lần đầu iOS hỏi quyền: chọn Cho phép. Cáp nhanh và ổn định nhất.")
                 }
+
                 Section {
                     Button {
                         Task { await model.findCameraOnWiFi() }
@@ -54,59 +57,81 @@ struct ConnectView: View {
                         Button("Kết nối") { Task { await model.connectWiFi() } }
                             .disabled(model.wifiBusy || model.wifiHost.isEmpty)
                     }
-                    DisclosureGroup("Cách ghép đôi lần đầu", isExpanded: $showWiFiHelp) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("1. Trên máy ảnh: Menu > Wireless communication settings > Wi-Fi settings > Wi-Fi: Enable.")
-                            Text("2. Chọn Wi-Fi function > Remote control (EOS Utility) > Easy connection (máy ảnh tự phát Wi-Fi).")
-                            Text("3. Máy ảnh hiện tên mạng (SSID) và mật khẩu. Trên iPhone vào Cài đặt > Wi-Fi, chọn mạng đó và nhập mật khẩu.")
-                            Text("4. Quay lại app, bấm Tìm máy ảnh trên Wi-Fi. Lần đầu iOS hỏi quyền mạng cục bộ: chọn Cho phép.")
-                            Text("5. Khi máy ảnh hỏi có kết nối với thiết bị \"\(PTPIPTransport.friendlyName)\" không, bấm OK trên máy ảnh.")
-                            Text("Lần sau chỉ cần chọn lại EOS Utility trên máy ảnh, vào đúng Wi-Fi rồi bấm Kết nối.")
-                        }
-                        .font(.caption)
-                    }
-                    Button("Quên ghép đôi") { model.forgetWiFiPairing() }
-                        .font(.caption)
+                    Button("Quên ghép đôi", role: .destructive) { model.forgetWiFiPairing() }
                 } header: {
-                    Text("Wi-Fi")
-                } footer: {
-                    Text("Qua Wi-Fi ảnh vẫn tự về, live view và xem ảnh trên thẻ vẫn chạy nhưng chậm hơn cáp. Không dùng chế độ Smartphone của Camera Connect.")
+                    InfoHeader(title: "Wi-Fi", info: """
+                    Ghép đôi lần đầu:
+                    1. Trên máy ảnh: Menu > Wireless communication settings > Wi-Fi settings > Wi-Fi: Enable.
+                    2. Wi-Fi function > Remote control (EOS Utility) > Easy connection.
+                    3. Trên iPhone vào Cài đặt > Wi-Fi, chọn mạng máy ảnh hiện và nhập mật khẩu.
+                    4. Bấm Tìm máy ảnh trên Wi-Fi. Lần đầu iOS hỏi quyền mạng cục bộ: chọn Cho phép.
+                    5. Máy ảnh hỏi kết nối với "\(PTPIPTransport.friendlyName)": bấm OK.
+
+                    Lần sau chỉ cần chọn lại EOS Utility trên máy ảnh rồi bấm Kết nối. Qua Wi-Fi mọi thứ vẫn chạy nhưng chậm hơn cáp. Không dùng chế độ Smartphone của Camera Connect. Quên ghép đôi khiến máy ảnh hỏi lại ở lần sau.
+                    """)
                 }
 
                 Section {
-                    Picker("Máy ảnh tự tắt", selection: $model.cameraSleep) {
+                    Picker(selection: $model.cameraSleep) {
                         ForEach(CameraSleep.allCases) { Text($0.label).tag($0) }
+                    } label: {
+                        Label("Máy ảnh tự tắt", systemImage: "powersleep")
                     }
                 } header: {
-                    Text("Nguồn máy ảnh")
-                } footer: {
-                    Text("Đổi cài đặt tự tắt (Auto power off) của máy ảnh trong lúc nối với app. Bấm Ngắt kết nối thì app trả lại cài đặt cũ; nếu mất kết nối giữa chừng, app trả lại ở lần nối sau khi anh chọn lại \"Theo cài đặt máy ảnh\". Không tự tắt sẽ tốn pin hơn.")
+                    InfoHeader(title: "Nguồn máy ảnh", info: "Đổi cài đặt tự tắt (Auto power off) của máy ảnh trong lúc nối với app. Bấm Ngắt kết nối thì app trả lại cài đặt cũ; nếu mất kết nối giữa chừng, app trả lại ở lần nối sau khi anh chọn lại \"Theo cài đặt máy ảnh\". Không tự tắt tốn pin hơn.")
                 }
 
-                if model.session != nil {
-                    Section {
-                        Button(role: .destructive) { Task { await model.disconnectRestoringCamera() } } label: {
-                            Label("Ngắt kết nối", systemImage: "xmark.circle")
-                        }
-                    }
-                }
                 Section {
                     NavigationLink {
                         DiagnosticsView()
                     } label: {
                         Label("Nhật ký chẩn đoán", systemImage: "doc.text.magnifyingglass")
                     }
-                } footer: {
-                    Text("Ghi lại lệnh gửi máy ảnh và dữ liệu máy trả về. Khi có lỗi, anh bấm Chia sẻ trong đó để gửi file cho người sửa app.")
-                }
-                Section {
-                    Text("Muốn chụp không cần thẻ: trên máy ảnh vào Menu > Cài đặt chụp > Nhả màn trập không cần thẻ: Bật. Sau đó ở màn Chụp bấm bánh răng và chọn Lưu ảnh vào Điện thoại.")
-                        .font(.caption)
                 } header: {
-                    Text("Mẹo")
+                    InfoHeader(title: "Hỗ trợ", info: "Nhật ký ghi lại lệnh gửi máy ảnh và dữ liệu máy trả về. Khi có lỗi, mở nhật ký và bấm Chia sẻ để gửi file. Mẹo chụp không cần thẻ: trên máy ảnh bật Menu > Nhả màn trập không cần thẻ, rồi ở màn Chụp bấm bánh răng và chọn Lưu ảnh vào Điện thoại.")
                 }
             }
             .navigationTitle("Kết nối")
+        }
+    }
+
+    private var statusSymbol: String {
+        guard let s = model.session else { return model.reconnecting ? "wifi.exclamationmark" : "circle.slash" }
+        return s.transport.kind == .wifi ? "wifi" : "cable.connector"
+    }
+}
+
+/// Section title with an (i) button; the notes that used to sit under each section show in a
+/// small popover when it is tapped, so the screen stays short.
+struct InfoHeader: View {
+    let title: String
+    let info: String
+    @State private var show = false
+
+    var body: some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Button { show = true } label: { Image(systemName: "info.circle") }
+                .textCase(nil)
+                .popover(isPresented: $show) {
+                    ScrollView {
+                        Text(info).font(.callout).padding().frame(maxWidth: 360, alignment: .leading)
+                    }
+                    .modifier(CompactPopover())
+                }
+                .accessibilityLabel("Giải thích về \(title)")
+        }
+    }
+}
+
+/// On iPhone a popover becomes a sheet; from iOS 16.4 it can stay a small bubble.
+private struct CompactPopover: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 16.4, *) {
+            content.presentationCompactAdaptation(.popover)
+        } else {
+            content.presentationDetents([.medium])
         }
     }
 }
