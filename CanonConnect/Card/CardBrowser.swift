@@ -1,19 +1,32 @@
 import Foundation
 import ImageCaptureCore
+import ImageIO
+import UniformTypeIdentifiers
 import UIKit
 import EOSCore
 
-/// Lists photos already on the memory card through ImageCaptureCore's catalog,
-/// groups them by day, and imports the ones the user picks. Works over USB only.
+/// Lists photos already on the memory card, groups them by day, shows thumbnails and previews,
+/// and imports the ones the user picks.
+///
+/// Two backends:
+/// - USB: ImageCaptureCore's catalog (`ICCameraFile`).
+/// - Wi-Fi (v0.5.3): plain PTP over the PTP/IP link: GetStorageIDs, GetObjectHandles per folder,
+///   GetObjectInfo per file, GetThumb for thumbnails. ImageCaptureCore does not see Wi-Fi cameras.
+///   The list fills in as it is read, newest folder first. Thumbnails load newest-requested first
+///   and are cached on the phone, so a second visit is quick.
 @MainActor
 final class CardBrowser: ObservableObject {
     struct Entry: Identifiable {
-        let id: ObjectIdentifier
-        let file: ICCameraFile
-        var name: String { file.name ?? "?" }
-        var size: Int64 { file.fileSize }
-        var date: Date? { file.creationDate }
-        var kind: CapturedFileKind { CapturedFileKind.classify(name: file.name, format: nil) }
+        enum Source {
+            case usb(ICCameraFile)
+            case wifi(handle: UInt32)
+        }
+        let id: String
+        let source: Source
+        let name: String
+        let size: Int64
+        let date: Date?
+        var kind: CapturedFileKind { CapturedFileKind.classify(name: name, format: nil) }
     }
 
     struct Day: Identifiable {
@@ -30,18 +43,34 @@ final class CardBrowser: ObservableObject {
         var id: String { rawValue }
     }
 
+    /// Long edge of a "3MP" copy: 2121 x 1414 is 3.0 megapixels for the RP's 3:2 frame.
+    nonisolated static let smallLongEdge = 2121
+
     @Published private(set) var entries: [Entry] = []
-    @Published private(set) var thumbnails: [ObjectIdentifier: UIImage] = [:]
-    @Published private(set) var downloading: Set<ObjectIdentifier> = []
+    @Published private(set) var thumbnails: [String: UIImage] = [:]
+    @Published private(set) var downloading: Set<String> = []
     @Published private(set) var imported: Set<String> = []
-    @Published var selected: Set<ObjectIdentifier> = []
+    @Published var selected: Set<String> = []
     @Published var filter: Filter = .all
     @Published var message: String?
     /// Batch import progress: (done, total). nil when idle.
     @Published private(set) var progress: (done: Int, total: Int)?
+    /// Wi-Fi listing progress: files read so far. nil when idle.
+    @Published private(set) var listing: Int?
+    /// Larger preview for the viewer, read without saving anything to the phone.
+    @Published private(set) var previews: [String: UIImage] = [:]
+
+    var isWiFi: Bool { transport != nil }
 
     private weak var camera: ICCameraDevice?
+    private var transport: PTPTransport?
     private var importTask: Task<Void, Never>?
+    private var listTask: Task<Void, Never>?
+    private var thumbTask: Task<Void, Never>?
+    private var thumbQueue: [Entry] = []
+    private var previewLoading: Set<String> = []
+    /// Last full files read over Wi-Fi for previews, reused when the user then saves them.
+    private var originals: [(id: String, data: Data)] = []
 
     var days: [Day] {
         let visible = entries.filter { e in
@@ -57,59 +86,208 @@ final class CardBrowser: ObservableObject {
         }
     }
 
+    // MARK: Attach
+
     func attach(_ camera: ICCameraDevice) {
+        detach()
         self.camera = camera
+        refresh()
+    }
+
+    /// Wi-Fi: browse the card through PTP commands on the session's link.
+    func attach(transport: PTPTransport) {
+        detach()
+        self.transport = transport
         refresh()
     }
 
     func detach() {
         importTask?.cancel()
+        listTask?.cancel()
+        thumbTask?.cancel()
+        importTask = nil
+        listTask = nil
+        thumbTask = nil
+        thumbQueue = []
         camera = nil
+        transport = nil
         entries = []
         thumbnails = [:]
         previews = [:]
+        previewLoading = []
+        originals = []
         selected = []
         progress = nil
+        listing = nil
     }
 
     func refresh() {
-        guard let camera else { return }
-        let files = (camera.mediaFiles ?? []).compactMap { $0 as? ICCameraFile }
-        entries = files
-            .map { Entry(id: ObjectIdentifier($0), file: $0) }
-            .sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
-    }
-
-    func loadThumbnail(_ entry: Entry) {
-        guard thumbnails[entry.id] == nil else { return }
-        entry.file.requestThumbnailData(options: nil) { [weak self] data, _ in
-            guard let data, let image = UIImage(data: data) else { return }
-            Task { @MainActor in self?.thumbnails[entry.id] = image }
+        if let camera {
+            let files = (camera.mediaFiles ?? []).compactMap { $0 as? ICCameraFile }
+            entries = files
+                .map { f in
+                    Entry(id: "usb:\(ObjectIdentifier(f).hashValue)", source: .usb(f), name: f.name ?? "?",
+                          size: f.fileSize, date: f.creationDate)
+                }
+                .sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
+        } else if transport != nil {
+            listOverWiFi()
         }
     }
 
-    /// Larger preview for the viewer, read from the camera without saving anything to the phone.
-    /// Uses the image's embedded preview, so it is quick even for RAW files.
-    @Published private(set) var previews: [ObjectIdentifier: UIImage] = [:]
+    // MARK: Wi-Fi listing
+
+    private func listOverWiFi() {
+        guard let t = transport, listTask == nil else { return }
+        listing = 0
+        message = nil
+        listTask = Task { [weak self] in
+            var found: [Entry] = []
+            var lastPublish = Date.distantPast
+            func publish(_ force: Bool = false) {
+                guard let self, force || Date().timeIntervalSince(lastPublish) > 0.6 else { return }
+                lastPublish = Date()
+                self.entries = found.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
+                self.listing = found.count
+            }
+            do {
+                let storages = PTPObjectInfo.uint32Array(try await t.run(PTPOp.getStorageIDs))
+                    .filter { $0 & 0xFFFF != 0 } // logical storage present (card inserted)
+                if storages.isEmpty { self?.message = "Máy ảnh không báo thẻ nhớ nào." }
+                for storage in storages {
+                    var folders: [(UInt32, String)] = [(0xFFFF_FFFF, "")]
+                    while let (parent, _) = folders.popLast() {
+                        if Task.isCancelled { return }
+                        let handles = PTPObjectInfo.uint32Array(
+                            try await t.run(PTPOp.getObjectHandles, [storage, 0, parent]))
+                        var subfolders: [(UInt32, String)] = []
+                        // Higher handles are usually newer: read them first so recent shots show soon.
+                        for h in handles.reversed() {
+                            if Task.isCancelled { return }
+                            guard let info = PTPObjectInfo.parse(try await t.run(PTPOp.getObjectInfo, [h])) else { continue }
+                            if info.isFolder {
+                                subfolders.append((h, info.filename))
+                            } else if CapturedFileKind.classify(name: info.filename, format: info.format) != .other {
+                                found.append(Entry(id: "wifi:\(storage):\(h)", source: .wifi(handle: h),
+                                                   name: info.filename, size: Int64(info.size), date: info.captureDate))
+                                publish()
+                            }
+                        }
+                        // Sorted so the highest-numbered folder (100CANON < 101CANON) is read first.
+                        folders.append(contentsOf: subfolders.sorted { $0.1 < $1.1 })
+                    }
+                }
+                publish(true)
+            } catch {
+                publish(true)
+                self?.message = "Đọc thẻ qua Wi-Fi bị gián đoạn: \(error.localizedDescription)"
+            }
+            DebugLog.note("Card over Wi-Fi: \(found.count) files listed")
+            self?.listing = nil
+            self?.listTask = nil
+        }
+    }
+
+    // MARK: Thumbnails
+
+    func loadThumbnail(_ entry: Entry) {
+        guard thumbnails[entry.id] == nil else { return }
+        switch entry.source {
+        case .usb(let file):
+            file.requestThumbnailData(options: nil) { [weak self] data, _ in
+                guard let data, let image = UIImage(data: data) else { return }
+                Task { @MainActor in self?.thumbnails[entry.id] = image }
+            }
+        case .wifi:
+            if let cached = ThumbCache.read(entry) {
+                thumbnails[entry.id] = cached
+                return
+            }
+            thumbQueue.removeAll { $0.id == entry.id }
+            thumbQueue.append(entry)
+            startThumbWorker()
+        }
+    }
+
+    /// One thumbnail at a time over Wi-Fi, the most recently requested first (what is on screen).
+    private func startThumbWorker() {
+        guard thumbTask == nil, let t = transport else { return }
+        thumbTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, let entry = self.thumbQueue.popLast() else { break }
+                guard self.thumbnails[entry.id] == nil, case .wifi(let h) = entry.source else { continue }
+                if let data = try? await t.run(PTPOp.getThumb, [h]), let image = UIImage(data: data) {
+                    self.thumbnails[entry.id] = image
+                    ThumbCache.write(entry, data: data)
+                }
+            }
+            self?.thumbTask = nil
+        }
+    }
+
+    // MARK: Previews
 
     func loadPreview(_ entry: Entry) {
-        guard previews[entry.id] == nil, entry.kind != .video else { return }
+        guard previews[entry.id] == nil, entry.kind != .video, !previewLoading.contains(entry.id) else { return }
         loadThumbnail(entry)
-        let options: [ICCameraItemThumbnailOption: Any] = [.imageSourceThumbnailMaxPixelSize: 2048]
-        entry.file.requestThumbnailData(options: options) { [weak self] data, error in
-            Task { @MainActor in
-                if let data, let image = UIImage(data: data) {
-                    self?.previews[entry.id] = image
-                } else if let error {
-                    DebugLog.note("Preview \(entry.name) failed: \(error.localizedDescription)")
+        switch entry.source {
+        case .usb(let file):
+            let options: [ICCameraItemThumbnailOption: Any] = [.imageSourceThumbnailMaxPixelSize: 2048]
+            file.requestThumbnailData(options: options) { [weak self] data, error in
+                Task { @MainActor in
+                    if let data, let image = UIImage(data: data) {
+                        self?.previews[entry.id] = image
+                    } else if let error {
+                        DebugLog.note("Preview \(entry.name) failed: \(error.localizedDescription)")
+                    }
                 }
+            }
+        case .wifi(let h):
+            guard let t = transport else { return }
+            previewLoading.insert(entry.id)
+            Task { [weak self] in
+                let started = Date()
+                var jpeg: Data?
+                if entry.kind == .raw {
+                    // A CR3 carries a 1620x1080 JPEG preview near its start: read only that part.
+                    if let head = await Self.readHead(t, handle: h, bytes: 1_500_000) {
+                        jpeg = EmbeddedJPEG.largest(in: head, minimumBytes: 50_000)
+                    }
+                }
+                if jpeg == nil, let data = try? await t.run(PTPOp.getObject, [h]) {
+                    jpeg = entry.kind == .raw ? EmbeddedJPEG.largest(in: data, minimumBytes: 50_000) : data
+                    self?.keepOriginal(entry.id, data)
+                }
+                guard let self else { return }
+                self.previewLoading.remove(entry.id)
+                guard let jpeg else { return }
+                let image = await Task.detached(priority: .userInitiated) { Self.downsample(jpeg, maxPixel: 2048) }.value
+                if let image { self.previews[entry.id] = UIImage(cgImage: image) }
+                DebugLog.note("Preview \(entry.name) over Wi-Fi in \(String(format: "%.1f", Date().timeIntervalSince(started))) s")
             }
         }
     }
 
     /// Keeps memory in check when the viewer moves on.
-    func dropPreviews(except keep: Set<ObjectIdentifier>) {
+    func dropPreviews(except keep: Set<String>) {
         previews = previews.filter { keep.contains($0.key) }
+    }
+
+    private func keepOriginal(_ id: String, _ data: Data) {
+        originals.removeAll { $0.id == id }
+        originals.append((id, data))
+        if originals.count > 2 { originals.removeFirst() }
+    }
+
+    /// First `bytes` of a file. Canon's GetPartialObject (0x9107), then the standard one (0x101B).
+    private static func readHead(_ t: PTPTransport, handle: UInt32, bytes: UInt32) async -> Data? {
+        for code in [CanonOp.getPartialObject, UInt16(0x101B)] {
+            if let r = try? await t.execute(PTPOperation(code, [handle, 0, bytes]), sending: nil),
+               r.response.isOK, !r.data.isEmpty {
+                return r.data
+            }
+        }
+        return nil
     }
 
     // MARK: Selection
@@ -134,7 +312,8 @@ final class CardBrowser: ObservableObject {
 
     /// Downloads the selected files one after another (the camera handles one transfer at a time
     /// best), JPEGs before RAWs, and hands each finished file to `completion`.
-    func importSelected(completion: @escaping (URL) async -> Void) {
+    /// With `small`, each photo is saved as a 3MP JPEG instead of the original.
+    func importSelected(small: Bool = false, completion: @escaping (URL) async -> Void) {
         let queue = entries.filter { selected.contains($0.id) }.sorted { $0.kind < $1.kind }
         guard !queue.isEmpty, importTask == nil else { return }
         progress = (0, queue.count)
@@ -144,7 +323,7 @@ final class CardBrowser: ObservableObject {
             for (i, entry) in queue.enumerated() {
                 if Task.isCancelled { break }
                 guard let self else { return }
-                if let url = await self.downloadAsync(entry) {
+                if let url = await self.downloadAsync(entry, small: small) {
                     await completion(url)
                     self.imported.insert(entry.name)
                     self.selected.remove(entry.id)
@@ -166,27 +345,68 @@ final class CardBrowser: ObservableObject {
         importTask?.cancel()
     }
 
-    func download(_ entry: Entry, completion: @escaping (URL) async -> Void) {
+    func download(_ entry: Entry, small: Bool = false, completion: @escaping (URL) async -> Void) {
         Task {
-            if let url = await downloadAsync(entry) {
+            if let url = await downloadAsync(entry, small: small) {
                 await completion(url)
                 imported.insert(entry.name)
             }
         }
     }
 
-    private func downloadAsync(_ entry: Entry) async -> URL? {
+    private func downloadAsync(_ entry: Entry, small: Bool) async -> URL? {
         downloading.insert(entry.id)
         defer { downloading.remove(entry.id) }
+        let folder = CaptureCoordinator.folder
+        let base = (entry.name as NSString).deletingPathExtension
+        let smallURL = folder.appendingPathComponent("\(base)_3MP.jpg")
+        switch entry.source {
+        case .usb(let file):
+            guard let url = await downloadUSB(file, name: entry.name) else { return nil }
+            guard small, entry.kind != .video, let data = try? Data(contentsOf: url) else { return url }
+            return await Self.writeSmall(from: data, to: smallURL) ?? url
+        case .wifi(let h):
+            guard let t = transport else { return nil }
+            if small, entry.kind == .raw, let head = await Self.readHead(t, handle: h, bytes: 1_500_000),
+               let preview = EmbeddedJPEG.largest(in: head, minimumBytes: 50_000) {
+                // RAW: the embedded preview (about 1.7MP) is the quick small copy, no full download.
+                return await Self.writeSmall(from: preview, to: smallURL)
+            }
+            let data: Data
+            if let cached = originals.first(where: { $0.id == entry.id })?.data {
+                data = cached
+            } else {
+                do {
+                    data = try await t.run(PTPOp.getObject, [h])
+                } catch {
+                    message = "Không tải được \(entry.name): \(error.localizedDescription)"
+                    return nil
+                }
+            }
+            if small, entry.kind != .video {
+                return await Self.writeSmall(from: data, to: smallURL)
+            }
+            let url = folder.appendingPathComponent(entry.name)
+            do {
+                try data.write(to: url, options: .atomic)
+                return url
+            } catch {
+                message = "Không lưu được \(entry.name): \(error.localizedDescription)"
+                return nil
+            }
+        }
+    }
+
+    private func downloadUSB(_ file: ICCameraFile, name: String) async -> URL? {
         let options: [ICDownloadOption: Any] = [
             .downloadsDirectoryURL: CaptureCoordinator.folder,
             .overwrite: true,
         ]
         return await withCheckedContinuation { (cont: CheckedContinuation<URL?, Never>) in
-            _ = entry.file.requestDownload(options: options) { [weak self] filename, error in
+            _ = file.requestDownload(options: options) { [weak self] filename, error in
                 Task { @MainActor in
                     if let error {
-                        self?.message = "Không tải được \(entry.name): \(error.localizedDescription)"
+                        self?.message = "Không tải được \(name): \(error.localizedDescription)"
                         cont.resume(returning: nil)
                     } else if let filename {
                         cont.resume(returning: CaptureCoordinator.folder.appendingPathComponent(filename))
@@ -196,5 +416,60 @@ final class CardBrowser: ObservableObject {
                 }
             }
         }
+    }
+
+    // MARK: Image helpers
+
+    nonisolated static func downsample(_ data: Data, maxPixel: Int) -> CGImage? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                     kCGImageSourceCreateThumbnailWithTransform: true,
+                                     kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+                                     kCGImageSourceShouldCacheImmediately: true]
+        return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
+    }
+
+    /// Writes a JPEG no larger than 3MP, keeping the original's EXIF (date, camera, exposure).
+    nonisolated static func writeSmall(from data: Data, to url: URL) async -> URL? {
+        await Task.detached(priority: .userInitiated) { () -> URL? in
+            guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+                  let image = downsample(data, maxPixel: smallLongEdge),
+                  let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
+            else { return nil }
+            var props = (CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]) ?? [:]
+            props[kCGImagePropertyOrientation] = 1 // the pixels are already turned upright
+            props[kCGImagePropertyPixelWidth] = nil
+            props[kCGImagePropertyPixelHeight] = nil
+            props[kCGImageDestinationLossyCompressionQuality] = 0.9
+            if var tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
+                tiff[kCGImagePropertyTIFFOrientation] = 1
+                props[kCGImagePropertyTIFFDictionary] = tiff
+            }
+            CGImageDestinationAddImage(dest, image, props as CFDictionary)
+            return CGImageDestinationFinalize(dest) ? url : nil
+        }.value
+    }
+}
+
+/// Thumbnails read over Wi-Fi, kept in the app's caches folder by file name and size.
+enum ThumbCache {
+    static let folder: URL = {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let url = base.appendingPathComponent("CardThumbs", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }()
+
+    static func url(_ e: CardBrowser.Entry) -> URL {
+        let safe = e.name.replacingOccurrences(of: "/", with: "_")
+        return folder.appendingPathComponent("\(safe)-\(e.size).jpg")
+    }
+
+    static func read(_ e: CardBrowser.Entry) -> UIImage? {
+        UIImage(contentsOfFile: url(e).path)
+    }
+
+    static func write(_ e: CardBrowser.Entry, data: Data) {
+        try? data.write(to: url(e), options: .atomic)
     }
 }

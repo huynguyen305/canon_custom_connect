@@ -70,7 +70,7 @@ struct ConnectView: View {
                 } header: {
                     Text("Wi-Fi")
                 } footer: {
-                    Text("Qua Wi-Fi ảnh vẫn tự về và live view vẫn chạy nhưng chậm hơn cáp. Xem ảnh trên thẻ chỉ dùng được qua cáp. Không dùng chế độ Smartphone của Camera Connect.")
+                    Text("Qua Wi-Fi ảnh vẫn tự về, live view và xem ảnh trên thẻ vẫn chạy nhưng chậm hơn cáp. Không dùng chế độ Smartphone của Camera Connect.")
                 }
 
                 Section {

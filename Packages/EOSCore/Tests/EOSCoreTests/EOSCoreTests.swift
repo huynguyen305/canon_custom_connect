@@ -304,3 +304,45 @@ final class WiFiTests: XCTestCase {
         XCTAssertNil(LiveViewFrame.level(w.data.prefix(16)))
     }
 }
+
+final class CardOverPTPTests: XCTestCase {
+    func testObjectInfoParsing() {
+        var w = ByteWriter()
+        w.u32(0x0001_0001); w.u16(0x3801); w.u16(0); w.u32(8_123_456)
+        w.u16(0x3808); w.u32(9_000); w.u32(160); w.u32(120)
+        w.u32(6240); w.u32(4160); w.u32(24); w.u32(0x0090_0000)
+        w.u16(0); w.u32(0); w.u32(0)
+        func ptpString(_ s: String) {
+            let units = Array(s.utf16) + [0]
+            w.u8(UInt8(units.count)); units.forEach { w.u16($0) }
+        }
+        ptpString("IMG_0001.JPG"); ptpString("20261219T114250"); ptpString(""); w.u8(0)
+        let info = PTPObjectInfo.parse(w.data)
+        XCTAssertEqual(info?.filename, "IMG_0001.JPG")
+        XCTAssertEqual(info?.size, 8_123_456)
+        XCTAssertEqual(info?.imageWidth, 6240)
+        XCTAssertEqual(info?.isFolder, false)
+        XCTAssertNotNil(info?.captureDate)
+    }
+
+    func testUInt32Array() {
+        var w = ByteWriter()
+        w.u32(3); w.u32(7); w.u32(8); w.u32(9)
+        XCTAssertEqual(PTPObjectInfo.uint32Array(w.data), [7, 8, 9])
+    }
+
+    func testEmbeddedJPEGPicksLargest() {
+        func jpeg(_ payload: Int) -> [UInt8] {
+            // SOI, APP0 (len 16), SOS (len 8) + entropy data with a stuffed FF00, EOI.
+            var b: [UInt8] = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10] + Array(repeating: 0x11, count: 14)
+            b += [0xFF, 0xDA, 0x00, 0x08] + Array(repeating: 0x22, count: 6)
+            b += Array(repeating: 0x33, count: payload) + [0xFF, 0x00] + [0x44]
+            b += [0xFF, 0xD9]
+            return b
+        }
+        let small = jpeg(5_000), big = jpeg(20_000)
+        let file = Data([0x00, 0x01] + small + Array(repeating: 0xAA, count: 100) + big + [0x09])
+        XCTAssertEqual(EmbeddedJPEG.largest(in: file)?.count, big.count)
+        XCTAssertNil(EmbeddedJPEG.largest(in: Data(Array(big.prefix(big.count - 2)))))
+    }
+}

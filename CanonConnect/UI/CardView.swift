@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Photos already on the memory card (USB only: ImageCaptureCore does not see Wi-Fi cameras), grouped by shooting day like the Photos app.
+/// Photos already on the memory card, over USB-C or Wi-Fi, grouped by shooting day like the Photos app.
 /// Tap "Chọn" to pick photos one by one or a whole day, then import them in one go.
 struct CardView: View {
+    @EnvironmentObject var model: AppModel
     @EnvironmentObject var card: CardBrowser
     @EnvironmentObject var captures: CaptureCoordinator
     @State private var selecting = false
@@ -22,8 +23,14 @@ struct CardView: View {
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
 
-                if card.entries.isEmpty {
-                    Text("Xem ảnh trên thẻ chỉ dùng được qua cáp USB-C. Khi nối Wi-Fi, ảnh mới chụp vẫn tự về điện thoại.")
+                if let n = card.listing {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("Đang đọc thẻ qua Wi-Fi… \(n) ảnh").font(.caption)
+                    }
+                    .padding(.top, 8)
+                } else if card.entries.isEmpty {
+                    Text("Nối máy ảnh bằng cáp USB-C hoặc Wi-Fi để xem ảnh trên thẻ.")
                         .font(.footnote).foregroundStyle(.secondary).padding(.top, 40)
                 }
                 if let message = card.message {
@@ -71,6 +78,7 @@ struct CardView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) { importBar }
+            .onAppear { model.prepareCardForWiFi() }
             .fullScreenCover(item: $viewing) { entry in
                 CardPhotoViewer(entries: card.days.flatMap(\.entries), startID: entry.id)
                     .environmentObject(card)
@@ -170,8 +178,17 @@ struct CardView: View {
             HStack {
                 Text("Đã chọn \(card.selected.count)").font(.subheadline)
                 Spacer()
-                Button {
-                    card.importSelected { url in await captures.importDownloaded(url: url) }
+                Menu {
+                    Button {
+                        card.importSelected { url in await captures.importDownloaded(url: url) }
+                    } label: {
+                        Label("Nguyên bản", systemImage: "photo")
+                    }
+                    Button {
+                        card.importSelected(small: true) { url in await captures.importDownloaded(url: url) }
+                    } label: {
+                        Label("Bản 3MP (nhẹ, nhanh hơn)", systemImage: "photo.badge.arrow.down")
+                    }
                 } label: {
                     Label("Nhập", systemImage: "square.and.arrow.down")
                 }
@@ -199,9 +216,9 @@ struct CardPhotoViewer: View {
     @Environment(\.dismiss) private var dismiss
 
     let entries: [CardBrowser.Entry]
-    @State private var current: ObjectIdentifier
+    @State private var current: String
 
-    init(entries: [CardBrowser.Entry], startID: ObjectIdentifier) {
+    init(entries: [CardBrowser.Entry], startID: String) {
         self.entries = entries
         _current = State(initialValue: startID)
     }
@@ -274,18 +291,26 @@ struct CardPhotoViewer: View {
                     Text("\(i + 1)/\(entries.count)").font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
                 }
                 Spacer()
-                Button {
-                    card.download(entry) { url in await captures.importDownloaded(url: url) }
-                } label: {
-                    if busy {
-                        ProgressView().tint(.white)
-                    } else {
-                        Label(done ? "Tải lại" : "Tải về điện thoại",
+                if busy {
+                    ProgressView().tint(.white)
+                } else {
+                    if entry.kind != .video {
+                        Button {
+                            card.download(entry, small: true) { url in await captures.importDownloaded(url: url) }
+                        } label: {
+                            Label("Lưu 3MP", systemImage: "photo")
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.white)
+                    }
+                    Button {
+                        card.download(entry) { url in await captures.importDownloaded(url: url) }
+                    } label: {
+                        Label(done ? "Lưu lại nguyên bản" : "Lưu nguyên bản",
                               systemImage: done ? "checkmark.circle" : "square.and.arrow.down")
                     }
+                    .buttonStyle(.borderedProminent)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(busy)
             }
             .padding()
             .background(.black.opacity(0.5))
@@ -303,7 +328,9 @@ struct CardPhotoViewer: View {
     /// Loads the current photo and its neighbours, and frees the rest.
     private func preload() {
         guard let i = entries.firstIndex(where: { $0.id == current }) else { return }
-        let near = entries[max(0, i - 1)...min(entries.count - 1, i + 1)]
+        // Over Wi-Fi each preview of a JPEG is a full file transfer, so only the photo on screen.
+        let span = card.isWiFi ? 0 : 1
+        let near = entries[max(0, i - span)...min(entries.count - 1, i + span)]
         near.forEach { card.loadPreview($0) }
         card.dropPreviews(except: Set(near.map(\.id)))
     }

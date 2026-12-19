@@ -2,7 +2,7 @@
 
 App iOS (SwiftUI) để chụp tethering với Canon EOS RP: chụp xong là ảnh về iPhone ngay, không phải rút thẻ hay chờ Canon Camera Connect.
 
-> **Trạng thái:** v0.5.2. Kết nối bằng cáp USB-C (chạy trên EOS RP thật từ v0.1) hoặc Wi-Fi ở chế độ Remote control (EOS Utility) (v0.5 đã ghép đôi và mở phiên được trên RP ngày 19/12/2026). v0.5.1 sửa live view Wi-Fi lúc được lúc không, tự nối lại khi máy ảnh tắt rồi bật, và thêm chế độ ưu tiên tốc độ live view qua Wi-Fi. v0.5.2 thêm áp style cho ảnh có sẵn trong thư viện và tuỳ chọn máy ảnh tự tắt. Các sửa đổi của v0.5.1 và v0.5.2 **chưa thử trên máy thật**.
+> **Trạng thái:** v0.5.3. Kết nối bằng cáp USB-C (chạy trên EOS RP thật từ v0.1) hoặc Wi-Fi ở chế độ Remote control (EOS Utility) (v0.5 đã ghép đôi và mở phiên được trên RP ngày 19/12/2026). v0.5.1 sửa live view Wi-Fi lúc được lúc không, tự nối lại khi máy ảnh tắt rồi bật, và thêm chế độ ưu tiên tốc độ live view qua Wi-Fi. v0.5.2 thêm áp style cho ảnh có sẵn trong thư viện và tuỳ chọn máy ảnh tự tắt. v0.5.3 cho xem ảnh trên thẻ qua Wi-Fi và lưu bản 3MP. Các sửa đổi từ v0.5.1 đến v0.5.3 **chưa thử trên máy thật**.
 
 ### Tính năng và mức độ sẵn sàng
 
@@ -18,6 +18,8 @@ App iOS (SwiftUI) để chụp tethering với Canon EOS RP: chụp xong là ả
 | Kết nối Wi-Fi (EOS Utility, PTP/IP) | Wi-Fi | Mới (v0.5), chưa thử | Dò máy (SSDP và mô tả UPnP cổng 49152) rồi mới ghép đôi trên cổng 15740, đúng trình tự EOS Utility. Ảnh tự về, live view và chỉnh thông số chạy như cáp nhưng chậm hơn |
 | Tự nối lại Wi-Fi | Wi-Fi | Mới (v0.5.1), chưa thử | Khi máy ảnh ngừng trả lời quá 8 giây (tắt máy, máy ngủ, ra khỏi vùng sóng), app báo nhẹ trên màn Chụp và thử lại mỗi 3 giây trong 15 phút, cứ 8 lần thì dò lại cả mạng phòng khi máy đổi địa chỉ. Giữ nguyên mã ghép đôi nên máy không hỏi lại |
 | Wi-Fi: ưu tiên tốc độ live view | Wi-Fi | Mới (v0.5.1), chưa thử | Khi bật, app hỏi sự kiện máy ảnh khoảng mỗi giây thay vì 5 lần mỗi giây để kênh lệnh dành cho khung hình, và giải mã hình ở cạnh dài 1024 điểm ảnh. Máy ảnh không có lệnh chọn chất lượng live view, nên dung lượng mỗi khung không đổi |
+| Xem ảnh trên thẻ qua Wi-Fi | Wi-Fi | Mới (v0.5.3), chưa thử | Đọc danh sách bằng lệnh PTP chuẩn (GetObjectHandles, GetObjectInfo), thư mục mới nhất trước, danh sách hiện dần. Thumbnail (GetThumb) tải theo thứ tự ảnh đang hiện trên màn hình và lưu lại trên điện thoại. Chạm ảnh: RAW đọc ảnh xem trước nhúng trong 1,5 MB đầu file; JPEG phải tải cả file rồi thu nhỏ để xem |
+| Lưu bản 3MP | Mọi | Mới (v0.5.3), chưa thử | Nút Lưu 3MP cạnh Lưu nguyên bản, và lựa chọn khi nhập nhiều ảnh. JPEG: tải cả file rồi thu về 2121 x 1414, giữ EXIF. RAW qua Wi-Fi: dùng ảnh xem trước nhúng (khoảng 1,7MP), không tải cả file |
 | Áp style cho ảnh trong thư viện | Không cần máy | Mới (v0.5.2), chưa thử | Tab Style: chọn tối đa 30 ảnh bất kỳ, app lưu thêm bản JPEG đã áp style vào Ảnh với ngày chụp của ảnh gốc |
 | Máy ảnh tự tắt | Mọi | Mới (v0.5.2), chưa thử | Tab Kết nối: Theo cài đặt máy ảnh, 3 phút, 10 phút hoặc Không tự tắt. Đổi thuộc tính Auto power off (0xD114) khi nối, nhớ giá trị cũ và trả lại khi bấm Ngắt kết nối |
 | Thước cân bằng của máy ảnh | Mọi | Mới (v0.5), chưa thử | Đọc khối 0x10 trong dữ liệu live view (nghiêng ngang, chúc ngóc, đơn vị 1/100 độ). Không dùng cảm biến điện thoại. Không hiện gì nếu máy không gửi |
@@ -47,7 +49,7 @@ Bản v0.2 hỏng vì app gửi yêu cầu ghép đôi PTP/IP thẳng vào cổn
 
 Cách dùng: trên máy ảnh chọn Wi-Fi function > Remote control (EOS Utility) > Easy connection, cho iPhone vào mạng Wi-Fi máy ảnh phát, mở tab Kết nối và bấm Tìm máy ảnh trên Wi-Fi. Lần đầu bấm OK trên máy ảnh để ghép đôi. App giữ cố định mã thiết bị và tên "CanonConnect" để những lần sau máy kết nối lại không hỏi.
 
-Giới hạn: iOS chỉ cho gửi SSDP multicast khi app có quyền đặc biệt của Apple mà Apple ID miễn phí không có, nên app gửi SSDP thẳng (unicast) tới địa chỉ máy ảnh. Nếu RP chỉ chấp nhận multicast thì cách này không đủ. Xem ảnh trên thẻ chỉ chạy qua cáp vì ImageCaptureCore không thấy máy ảnh qua Wi-Fi. RP chỉ có Wi-Fi 2.4 GHz nên live view qua Wi-Fi sẽ chậm hơn cáp (ước tính vài khung hình mỗi giây, chưa đo). Bluetooth không dùng: chế độ EOS Utility không cần Bluetooth. Chế độ Smartphone (Camera Connect) và CCAPI không được hỗ trợ.
+Giới hạn: iOS chỉ cho gửi SSDP multicast khi app có quyền đặc biệt của Apple mà Apple ID miễn phí không có, nên app gửi SSDP thẳng (unicast) tới địa chỉ máy ảnh. Nếu RP chỉ chấp nhận multicast thì cách này không đủ. Từ v0.5.3 xem ảnh trên thẻ qua Wi-Fi dùng lệnh PTP trực tiếp vì ImageCaptureCore không thấy máy ảnh qua Wi-Fi. RP chỉ có Wi-Fi 2.4 GHz nên live view qua Wi-Fi sẽ chậm hơn cáp (ước tính vài khung hình mỗi giây, chưa đo). Bluetooth không dùng: chế độ EOS Utility không cần Bluetooth. Chế độ Smartphone (Camera Connect) và CCAPI không được hỗ trợ.
 
 ### Video quay từ live view
 

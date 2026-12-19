@@ -212,6 +212,7 @@ final class AppModel: ObservableObject {
         transport.close()
         session = nil
         liveImage = nil
+        card.detach()
         if isRecording { Task { await toggleRecording() } }
         reconnecting = true
         status = "Máy ảnh đã tắt hoặc mất Wi-Fi. App sẽ tự nối lại khi máy bật lên."
@@ -275,6 +276,13 @@ final class AppModel: ObservableObject {
             reconnecting = false
             status = "Đã dừng chờ máy ảnh"
         }
+    }
+
+    /// Card tab over Wi-Fi: start reading the card only when the tab is opened, so the listing
+    /// does not slow live view down.
+    func prepareCardForWiFi() {
+        guard let s = session, s.transport.kind == .wifi, !card.isWiFi else { return }
+        card.attach(transport: s.transport)
     }
 
     /// Forgets this phone's pairing identity so the camera asks again on the next connection.
