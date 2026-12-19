@@ -249,6 +249,16 @@ public struct CameraAFFrame: Equatable {
     }
     public var isFocused: Bool { status == 17 || status == 18 }
     public var isWholeArea: Bool { status == 32 || status == 34 }
+    /// 0 is a frame the camera does not show (seen on the EOS RP for unused zone cells).
+    public var isHidden: Bool { status == 0 }
+
+    /// The frames to draw, as the camera's own screen does. With many frames (the EOS RP sends
+    /// a 143-cell grid in Face + Tracking and zone modes) only cells holding focus are drawn;
+    /// with a few (1-point: 1, expanded: 9) the waiting frames are drawn too.
+    public static func visible(_ frames: [CameraAFFrame]) -> [CameraAFFrame] {
+        let shown = frames.filter { !$0.isHidden && !$0.isWholeArea }
+        return frames.count > 20 ? shown.filter(\.isFocused) : shown
+    }
 }
 
 extension LiveViewFrame {

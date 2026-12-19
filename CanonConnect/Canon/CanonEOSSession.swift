@@ -21,7 +21,21 @@ final class CanonEOSSession: ObservableObject {
     @Published private(set) var values: [CanonProp: UInt32] = [:]
     @Published private(set) var allowed: [CanonProp: [UInt32]] = [:]
     @Published private(set) var isLiveViewOn = false
-    @Published private(set) var lastError: String?
+    /// Last camera problem, shown as a short message on live view. Clears itself after 4 s so an
+    /// old error never sits over the picture.
+    @Published private(set) var lastError: String? {
+        didSet {
+            guard let msg = lastError else { return }
+            DebugLog.note("Shown to user: \(msg)")
+            errorClear?.cancel()
+            errorClear = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                guard !Task.isCancelled, self?.lastError == msg else { return }
+                self?.lastError = nil
+            }
+        }
+    }
+    private var errorClear: Task<Void, Never>?
     @Published private(set) var destination: CanonCaptureDestination = .card
     /// Camera battery in percent. From Canon's BatteryPower level code when the camera sends it
     /// (coarse: 25/50/75/100), otherwise from ImageCaptureCore.
@@ -170,13 +184,27 @@ final class CanonEOSSession: ObservableObject {
 
     // MARK: Settings
 
+    /// Sets a property. The camera answers busy (0x2019) while AF or a shot is running, which
+    /// the 2026-12-19 log showed for changes made from the dial: those are tried again for about
+    /// a second before the user hears about it.
     func set(_ prop: CanonProp, _ value: UInt32) async {
-        do {
-            try await transport.run(CanonOp.setDevicePropValueEx,
-                                    sending: CanonPayload.setProperty(prop.rawValue, value: value))
-            values[prop] = value
-        } catch {
-            lastError = error.localizedDescription
+        for attempt in 0..<6 {
+            do {
+                let (resp, _) = try await transport.execute(
+                    PTPOperation(CanonOp.setDevicePropValueEx), sending: CanonPayload.setProperty(prop.rawValue, value: value))
+                if resp.isOK { values[prop] = value; return }
+                guard resp.code == 0x2019, attempt < 5 else {
+                    DebugLog.note("Set \(prop) = \(value) -> \(DebugLog.hex(resp.code))")
+                    lastError = resp.code == 0x2019
+                        ? "Máy ảnh đang bận, chưa đổi được. Thử lại sau giây lát."
+                        : "Máy ảnh không nhận giá trị này ở chế độ hiện tại."
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            } catch {
+                lastError = error.localizedDescription
+                return
+            }
         }
     }
 
@@ -293,7 +321,7 @@ final class CanonEOSSession: ObservableObject {
         if let size = LiveViewFrame.sensorSize(data) { sensorSize = size }
         if let frames = LiveViewFrame.afFrames(data) {
             let w = Double(sensorSize.width), h = Double(sensorSize.height)
-            let onScreen = frames.filter { !$0.isWholeArea }.map {
+            let onScreen = CameraAFFrame.visible(frames).map {
                 AFFrameOnScreen(rect: CGRect(x: Double($0.x) / w, y: Double($0.y) / h,
                                              width: Double($0.width) / w, height: Double($0.height) / h),
                                 focused: $0.isFocused)
@@ -387,7 +415,7 @@ final class CanonEOSSession: ObservableObject {
                 }
                 // No frame for about 1.5 s: ask the camera again to send live view here. Over
                 // Wi-Fi the RP sometimes drops the output setting right after connecting.
-                if misses == 30, rearmed < 3 {
+                if misses == 50, rearmed < 3 {
                     rearmed += 1
                     if self.transport.kind == .wifi {
                         if self.liveOutput == .both, !self.wifiBothFailed {

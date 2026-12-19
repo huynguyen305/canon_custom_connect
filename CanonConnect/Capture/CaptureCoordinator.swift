@@ -20,7 +20,19 @@ final class CaptureCoordinator: ObservableObject {
     @Published private(set) var items: [CapturedItem] = []
     @Published private(set) var pending = 0
     @Published var saveToPhotos = true
-    @Published var lastMessage: String?
+    /// Last transfer message. Clears itself after 4 s so it never covers live view for long.
+    @Published var lastMessage: String? {
+        didSet {
+            guard let msg = lastMessage else { return }
+            messageClear?.cancel()
+            messageClear = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                guard !Task.isCancelled, self?.lastMessage == msg else { return }
+                self?.lastMessage = nil
+            }
+        }
+    }
+    private var messageClear: Task<Void, Never>?
 
     private var queue = TransferQueue()
     private var worker: Task<Void, Never>?

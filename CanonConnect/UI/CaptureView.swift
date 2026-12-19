@@ -166,7 +166,8 @@ struct CaptureView: View {
 
     private func dial(_ session: CanonEOSSession, _ prop: CanonProp) -> some View {
         ValueDial(values: session.options(for: prop), current: session.values[prop],
-                  label: { CanonValues.label(prop: prop, value: $0) }) { v in
+                  label: { CanonValues.label(prop: prop, value: $0) },
+                  icon: SettingIcon.has(prop) ? { v, on in AnyView(SettingIcon(prop: prop, value: v, highlighted: on)) } : nil) { v in
             Task { await session.set(prop, v) }
         }
         .id(prop)
@@ -740,6 +741,8 @@ struct ValueDial: View {
     let values: [UInt32]
     let current: UInt32?
     let label: (UInt32) -> String
+    /// Draws a value as an icon (white balance, metering, AF, drive, style). Text when nil.
+    var icon: ((UInt32, Bool) -> AnyView)? = nil
     let onCommit: (UInt32) -> Void
 
     @State private var drag: CGFloat = 0
@@ -750,6 +753,7 @@ struct ValueDial: View {
     /// Spacing between values, wide enough for the longest label so names such as white balance
     /// presets never overlap (about 7.5 pt per character at this font size, plus a gap).
     private var step: CGFloat {
+        if icon != nil { return 64 }
         let longest = values.map { label($0).count }.max() ?? 4
         return max(66, CGFloat(longest) * 7.5 + 22)
     }
@@ -769,10 +773,16 @@ struct ValueDial: View {
                     let x = mid + (CGFloat(i) - position) * step
                     if x > -step, x < geo.size.width + step {
                         VStack(spacing: 3) {
-                            Text(label(v))
-                                .font(.system(size: 13, weight: i == centered ? .bold : .regular).monospacedDigit())
-                                .foregroundStyle(i == centered ? Color.yellow : Color.white.opacity(0.8))
-                                .lineLimit(1).fixedSize()
+                            if let icon {
+                                icon(v, i == centered)
+                                    .foregroundStyle(i == centered ? Color.yellow : Color.white.opacity(0.75))
+                                    .accessibilityLabel(label(v))
+                            } else {
+                                Text(label(v))
+                                    .font(.system(size: 13, weight: i == centered ? .bold : .regular).monospacedDigit())
+                                    .foregroundStyle(i == centered ? Color.yellow : Color.white.opacity(0.8))
+                                    .lineLimit(1).fixedSize()
+                            }
                             Rectangle().fill(i == centered ? Color.yellow : Color.white.opacity(0.5))
                                 .frame(width: 1, height: i == centered ? 12 : 7)
                         }
@@ -799,7 +809,7 @@ struct ValueDial: View {
                     }
             )
         }
-        .frame(height: 46)
+        .frame(height: icon == nil ? 46 : 58)
         .clipped()
         .onChange(of: current) { _ in pending = nil }
         .overlay {
@@ -1243,6 +1253,131 @@ private struct LiveInfoSection: View {
                 "\(Int(session.liveSize.width))×\(Int(session.liveSize.height)), \(Int(session.liveFPS.rounded())) hình/giây")
         } footer: {
             Text("Video quay trên điện thoại lấy từ luồng live view này, nên có cùng độ phân giải và số hình mỗi giây. Muốn Full HD hoặc 4K thì máy ảnh phải tự quay vào thẻ.")
+        }
+    }
+}
+
+
+/// Icon for one value of a camera setting, as on Canon's own screens: used by the setting dial so
+/// the choices read at a glance instead of as long names. The full name stays for VoiceOver.
+struct SettingIcon: View {
+    let prop: CanonProp
+    let value: UInt32
+    var highlighted = false
+
+    static func has(_ prop: CanonProp) -> Bool {
+        [.whiteBalance, .meteringMode, .focusMode, .afMethod, .driveMode, .pictureStyle].contains(prop)
+    }
+
+    var body: some View {
+        VStack(spacing: 1) {
+            main.frame(height: 26)
+            Text(caption).font(.system(size: 8, weight: .bold)).lineLimit(1).fixedSize()
+        }
+    }
+
+    @ViewBuilder
+    private var main: some View {
+        switch prop {
+        case .whiteBalance:
+            Text(wbText)
+                .font(.system(size: 14, weight: .heavy))
+                .padding(.horizontal, 3)
+                .overlay(RoundedRectangle(cornerRadius: 3).stroke(lineWidth: 1.5))
+        case .meteringMode:
+            Image(systemName: CanonInfoOverlay.meteringSymbol(value)).font(.system(size: 22))
+        case .focusMode:
+            Text(value == 3 ? "MF" : "AF").font(.system(size: 17, weight: .heavy))
+        case .afMethod:
+            Image(systemName: afSymbol).font(.system(size: 22))
+        case .driveMode:
+            Image(systemName: CanonInfoOverlay.driveSymbol(value)).font(.system(size: 22))
+        case .pictureStyle:
+            Text(styleCode)
+                .font(.system(size: 13, weight: .heavy))
+                .frame(minWidth: 26, minHeight: 22)
+                .overlay(Circle().stroke(lineWidth: 1.5))
+        default:
+            Text(CanonValues.label(prop: prop, value: value)).font(.system(size: 12))
+        }
+    }
+
+    private var caption: String {
+        switch prop {
+        case .whiteBalance: return ""
+        case .meteringMode:
+            switch value { case 1: return "ĐIỂM"; case 4: return "MỘT PHẦN"; case 5: return "TRUNG TÂM"; default: return "ĐÁNH GIÁ" }
+        case .focusMode:
+            switch value { case 0: return "ONE SHOT"; case 1: return "SERVO"; case 2: return "AI FOCUS"; default: return "" }
+        case .afMethod:
+            switch value {
+            case 2: return "MẶT"
+            case 1: return "1 ĐIỂM"
+            case 10: return "SPOT"
+            case 5, 6: return "MỞ RỘNG"
+            case 14: return "TOÀN"
+            case 4, 7, 8, 11, 12, 13: return "VÙNG"
+            default: return ""
+            }
+        case .driveMode:
+            switch value {
+            case 0x04, 0x12: return "CAO"
+            case 0x05: return "THẤP"
+            case 0x01, 0x14: return "LIÊN TIẾP"
+            case 0x10: return "10 GIÂY"
+            case 0x11: return "2 GIÂY"
+            case 0x07: return "HẸN GIỜ"
+            case 0x06, 0x13: return "IM LẶNG"
+            default: return "ĐƠN"
+            }
+        case .pictureStyle: return ""
+        default: return ""
+        }
+    }
+
+    private var afSymbol: String {
+        switch value {
+        case 2: return "person.crop.square"
+        case 4, 7, 8, 11, 12, 13: return "square.grid.3x3.square"
+        case 1: return "plus.viewfinder"
+        case 5, 6: return "square.grid.3x3.middle.filled"
+        case 10: return "smallcircle.filled.circle"
+        case 14: return "rectangle.dashed"
+        default: return "viewfinder"
+        }
+    }
+
+    private var wbText: String {
+        switch value {
+        case 0: return "AWB"
+        case 23: return "AWBw"
+        case 1: return "☀︎"
+        case 2: return "☁︎"
+        case 8: return "Râm"
+        case 3: return "W"
+        case 4: return "FL"
+        case 5: return "⚡︎"
+        case 6: return "C"
+        case 9: return "K"
+        default: return "WB"
+        }
+    }
+
+    /// Canon's own two-letter codes for Picture Styles.
+    private var styleCode: String {
+        switch value {
+        case 0x87: return "A"
+        case 0x81: return "S"
+        case 0x82: return "P"
+        case 0x83: return "L"
+        case 0x88: return "FD"
+        case 0x84: return "N"
+        case 0x85: return "F"
+        case 0x86: return "M"
+        case 0x21: return "1"
+        case 0x22: return "2"
+        case 0x23: return "3"
+        default: return "?"
         }
     }
 }

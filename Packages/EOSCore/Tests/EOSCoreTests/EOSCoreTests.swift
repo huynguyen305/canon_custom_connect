@@ -376,3 +376,17 @@ final class FocusTests: XCTestCase {
         XCTAssertEqual(y, 4147)
     }
 }
+
+final class AFGridTests: XCTestCase {
+    func testFaceTrackingGridShowsOnlyFocusedCells() {
+        // EOS RP, Face + Tracking, 2026-12-19: 143 zone cells, status 16 or 0, a few 17/18 after AF.
+        var grid = (0..<143).map { i in CameraAFFrame(status: i % 2 == 0 ? 16 : 0, x: UInt32(i) * 10, y: 0, width: 400, height: 400) }
+        XCTAssertTrue(CameraAFFrame.visible(grid).isEmpty)
+        grid[5].status = 18
+        grid[6].status = 17
+        XCTAssertEqual(CameraAFFrame.visible(grid).count, 2)
+        // 1-point: the waiting frame (16) is the AF point and is drawn.
+        let one = [CameraAFFrame(status: 16, x: 3000, y: 1954, width: 240, height: 240)]
+        XCTAssertEqual(CameraAFFrame.visible(one), one)
+    }
+}

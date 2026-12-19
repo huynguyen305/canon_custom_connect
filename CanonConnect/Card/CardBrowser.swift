@@ -66,6 +66,8 @@ final class CardBrowser: ObservableObject {
     private var transport: PTPTransport?
     /// USB: the session's PTP link, used for thumbnails ImageCaptureCore does not give (videos).
     private var usbPTP: PTPTransport?
+    private var loggedVideos = -1
+    private var loggedFiles = 0
     private var importTask: Task<Void, Never>?
     private var listTask: Task<Void, Never>?
     private var thumbTask: Task<Void, Never>?
@@ -135,7 +137,11 @@ final class CardBrowser: ObservableObject {
                 }
                 .sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
             let videos = entries.filter { $0.kind == .video }.count
-            DebugLog.note("Card over USB: \(entries.count) files, \(videos) videos")
+            if videos != loggedVideos || entries.count / 100 != loggedFiles / 100 {
+                DebugLog.note("Card over USB: \(entries.count) files, \(videos) videos")
+                loggedVideos = videos
+                loggedFiles = entries.count
+            }
         } else if transport != nil {
             listOverWiFi()
         }
