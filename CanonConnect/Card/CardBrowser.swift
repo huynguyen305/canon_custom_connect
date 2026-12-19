@@ -340,6 +340,53 @@ final class CardBrowser: ObservableObject {
         }
     }
 
+    // MARK: Delete
+
+    @Published private(set) var deleting = false
+
+    /// Deletes files from the memory card, one at a time. The UI asks the user first; this cannot
+    /// be undone. USB goes through ImageCaptureCore (which keeps its catalog right); Wi-Fi sends
+    /// Canon's DeleteObject (0x9105), then the standard one (0x100B) if the camera refuses it.
+    /// Protected files (0x200F) are kept and counted.
+    @discardableResult
+    func delete(_ ids: Set<String>) async -> (deleted: Int, failed: Int) {
+        let doomed = entries.filter { ids.contains($0.id) }
+        guard !doomed.isEmpty, !deleting else { return (0, 0) }
+        deleting = true
+        defer { deleting = false }
+        var deleted: Set<String> = []
+        var protected = 0
+        var failed = 0
+        let usbFiles = doomed.compactMap { e -> ICCameraFile? in if case .usb(let f) = e.source { return f } else { return nil } }
+        if !usbFiles.isEmpty, let camera {
+            camera.requestDeleteFiles(usbFiles)
+            doomed.filter { if case .usb = $0.source { return true } else { return false } }.forEach { deleted.insert($0.id) }
+        }
+        if let t = transport {
+            for e in doomed {
+                guard case .wifi(let h) = e.source else { continue }
+                var ok = false
+                var code: UInt16 = 0
+                for (op, params) in [(CanonOp.deleteObject, [h]), (UInt16(0x100B), [h, 0])] {
+                    guard let r = try? await t.execute(PTPOperation(op, params), sending: nil) else { break }
+                    code = r.response.code
+                    if r.response.isOK { ok = true; break }
+                    if code == 0x200F { break } // write protected: the other command will not help
+                }
+                if ok { deleted.insert(e.id) } else if code == 0x200F { protected += 1 } else { failed += 1 }
+            }
+        }
+        entries.removeAll { deleted.contains($0.id) }
+        selected.subtract(deleted)
+        deleted.forEach { thumbnails[$0] = nil; previews[$0] = nil }
+        DebugLog.note("Card delete: \(deleted.count) deleted, \(protected) protected, \(failed) failed")
+        var parts = ["Đã xoá \(deleted.count) tệp khỏi thẻ."]
+        if protected > 0 { parts.append("\(protected) tệp đang được khoá bảo vệ trên máy ảnh nên không xoá.") }
+        if failed > 0 { parts.append("\(failed) tệp máy ảnh không cho xoá.") }
+        message = parts.joined(separator: " ")
+        return (deleted.count, protected + failed)
+    }
+
     // MARK: Import
 
     /// Downloads the selected files one after another (the camera handles one transfer at a time

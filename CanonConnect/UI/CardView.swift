@@ -11,6 +11,7 @@ struct CardView: View {
     @State private var collapsed: Set<String> = []
     /// The photo open in the viewer. Opening a photo downloads nothing.
     @State private var viewing: CardBrowser.Entry?
+    @State private var confirmDelete = false
 
     private let columns = [GridItem(.adaptive(minimum: 96), spacing: 2)]
 
@@ -180,6 +181,19 @@ struct CardView: View {
             HStack {
                 Text("Đã chọn \(card.selected.count)").font(.subheadline)
                 Spacer()
+                Button(role: .destructive) { confirmDelete = true } label: {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(.bordered)
+                .disabled(card.selected.isEmpty || card.deleting)
+                .confirmationDialog("Xoá \(card.selected.count) tệp khỏi thẻ nhớ?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                    Button("Xoá \(card.selected.count) tệp khỏi thẻ", role: .destructive) {
+                        Task { await card.delete(card.selected) }
+                    }
+                    Button("Huỷ", role: .cancel) {}
+                } message: {
+                    Text("Các tệp sẽ bị xoá trên thẻ nhớ của máy ảnh và không lấy lại được. Ảnh đã lưu vào điện thoại vẫn còn.")
+                }
                 Menu {
                     Button {
                         card.importSelected { url in await captures.importDownloaded(url: url) }
@@ -219,19 +233,22 @@ struct CardPhotoViewer: View {
 
     let entries: [CardBrowser.Entry]
     @State private var current: String
+    @State private var confirmDelete = false
+    @State private var removed: Set<String> = []
 
     init(entries: [CardBrowser.Entry], startID: String) {
         self.entries = entries
         _current = State(initialValue: startID)
     }
 
-    private var entry: CardBrowser.Entry? { entries.first { $0.id == current } }
+    private var shown: [CardBrowser.Entry] { entries.filter { !removed.contains($0.id) } }
+    private var entry: CardBrowser.Entry? { shown.first { $0.id == current } }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             TabView(selection: $current) {
-                ForEach(entries) { e in
+                ForEach(shown) { e in
                     page(e).tag(e.id)
                 }
             }
@@ -289,10 +306,21 @@ struct CardPhotoViewer: View {
             let busy = card.downloading.contains(entry.id)
             let done = card.imported.contains(entry.name)
             HStack {
-                if let i = entries.firstIndex(where: { $0.id == entry.id }) {
-                    Text("\(i + 1)/\(entries.count)").font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
+                if let i = shown.firstIndex(where: { $0.id == entry.id }) {
+                    Text("\(i + 1)/\(shown.count)").font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
                 }
                 Spacer()
+                Button(role: .destructive) { confirmDelete = true } label: {
+                    Image(systemName: "trash").foregroundStyle(.white)
+                }
+                .buttonStyle(.bordered)
+                .disabled(busy || card.deleting)
+                .confirmationDialog("Xoá \(entry.name) khỏi thẻ nhớ?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                    Button("Xoá khỏi thẻ", role: .destructive) { Task { await deleteCurrent(entry) } }
+                    Button("Huỷ", role: .cancel) {}
+                } message: {
+                    Text("Tệp sẽ bị xoá trên thẻ nhớ của máy ảnh và không lấy lại được.")
+                }
                 if busy {
                     ProgressView().tint(.white)
                 } else {
@@ -327,8 +355,21 @@ struct CardPhotoViewer: View {
         return parts.joined(separator: " · ")
     }
 
+    /// Deletes the photo on screen and moves to the next one (or closes when none is left).
+    private func deleteCurrent(_ e: CardBrowser.Entry) async {
+        let list = shown
+        let i = list.firstIndex(where: { $0.id == e.id }) ?? 0
+        let result = await card.delete([e.id])
+        guard result.deleted > 0 else { return }
+        removed.insert(e.id)
+        let rest = shown
+        if rest.isEmpty { dismiss(); return }
+        current = rest[min(i, rest.count - 1)].id
+    }
+
     /// Loads the current photo and its neighbours, and frees the rest.
     private func preload() {
+        let entries = shown
         guard let i = entries.firstIndex(where: { $0.id == current }) else { return }
         // Over Wi-Fi each preview of a JPEG is a full file transfer, so only the photo on screen.
         let span = card.isWiFi ? 0 : 1
