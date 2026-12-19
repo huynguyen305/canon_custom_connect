@@ -264,42 +264,36 @@ final class CanonEOSSession: ObservableObject {
 
     /// Focuses and reports whether the camera holds focus, from its own AF frames (live view
     /// block 0x08, status 17 or 18) rather than the command's answer, which is always OK.
-    /// Uses DoAf / AfCancel (0x9154 / 0x9160) like back-button focus; falls back to a half press
-    /// when the camera refuses DoAf.
+    /// Uses a half press with AF, as since v0.1. 0.5.4 to 0.5.6 used DoAf / AfCancel
+    /// (0x9154 / 0x9160) instead; on the RP that left the camera's own AF and metering buttons
+    /// answering BUSY until the cable was pulled (Huy, 2026-12-19), so it is not used any more.
     @discardableResult
     func autofocus() async -> Bool {
         let started = Date()
         afResult = nil
-        var usedDoAf = false
-        if let r = try? await transport.execute(PTPOperation(CanonOp.doAf), sending: nil) {
-            DebugLog.note("DoAf -> \(DebugLog.hex(r.response.code))")
-            usedDoAf = r.response.isOK
-        }
-        if !usedDoAf {
-            do {
-                let (resp, _) = try await transport.execute(
-                    PTPOperation(CanonOp.remoteReleaseOn, [CanonRelease.halfPress, CanonRelease.withAF]), sending: nil)
-                DebugLog.note("AF half press -> \(DebugLog.hex(resp.code))")
-                guard resp.isOK else { return false }
-            } catch {
-                lastError = error.localizedDescription
+        do {
+            let (resp, _) = try await transport.execute(
+                PTPOperation(CanonOp.remoteReleaseOn, [CanonRelease.halfPress, CanonRelease.withAF]), sending: nil)
+            DebugLog.note("AF half press -> \(DebugLog.hex(resp.code))")
+            guard resp.isOK else {
+                _ = try? await transport.run(CanonOp.remoteReleaseOff, [CanonRelease.halfPress])
                 return false
             }
+        } catch {
+            lastError = error.localizedDescription
+            return false
         }
-        // Wait for the camera to say: focus held (green) or AF stopped without it. Live view must be
-        // running for this; without frames, fall back to a fixed wait as before.
+        // Hold the half press until the camera says: focus held (green) or AF stopped without it.
+        // Without live view frames there is nothing to judge by, so wait briefly as before.
         var focused = false
-        let deadline = Date().addingTimeInterval(isLiveViewOn ? 2.5 : 0.4)
+        let deadline = Date().addingTimeInterval(isLiveViewOn ? 2.0 : 0.35)
         while Date() < deadline {
-            try? await Task.sleep(nanoseconds: 60_000_000)
+            try? await Task.sleep(nanoseconds: 50_000_000)
             if let r = afResult { focused = r; break }
         }
-        if usedDoAf {
-            _ = try? await transport.run(CanonOp.afCancel)
-        } else {
-            _ = try? await transport.run(CanonOp.remoteReleaseOff, [CanonRelease.halfPress])
-        }
-        if !isLiveViewOn { focused = true } // nothing to judge by; the command was accepted
+        // Always release, even when the wait was cut short, so the camera never stays half pressed.
+        _ = try? await transport.run(CanonOp.remoteReleaseOff, [CanonRelease.halfPress])
+        if !isLiveViewOn { focused = true }
         DebugLog.note("AF \(focused ? "focused" : "not focused") in \(String(format: "%.2f", Date().timeIntervalSince(started))) s")
         return focused
     }

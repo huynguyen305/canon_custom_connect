@@ -34,8 +34,20 @@ struct CardView: View {
                     }
                     .padding(.top, 8)
                 } else if card.entries.isEmpty {
-                    Text("Nối máy ảnh bằng cáp USB-C hoặc Wi-Fi để xem ảnh trên thẻ.")
-                        .font(.footnote).foregroundStyle(.secondary).padding(.top, 40)
+                    if model.session == nil {
+                        VStack(spacing: 10) {
+                            Image(systemName: "sdcard").font(.largeTitle).foregroundStyle(.secondary)
+                            Text("Chưa nối máy ảnh").font(.headline)
+                            Button { model.selectedTab = .connect } label: {
+                                Label("Mở Kết nối", systemImage: "cable.connector")
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        .padding(.top, 60)
+                    } else {
+                        Text("Thẻ chưa có ảnh nào, hoặc máy ảnh đang đọc thẻ.")
+                            .font(.footnote).foregroundStyle(.secondary).padding(.top, 40)
+                    }
                 }
                 if let message = card.message {
                     Text(message).font(.caption).foregroundStyle(.secondary).padding(.horizontal)
@@ -60,6 +72,7 @@ struct CardView: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button { card.refresh() } label: { Image(systemName: "arrow.clockwise") }
+                        .needsCamera(model.session != nil)
                 }
                 ToolbarItem(placement: .navigationBarLeading) {
                     let allFolded = !card.days.isEmpty && card.days.allSatisfy { !expanded.contains($0.id) }

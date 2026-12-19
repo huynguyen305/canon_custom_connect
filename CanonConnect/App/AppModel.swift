@@ -446,28 +446,46 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// AF button: focus where the last AF box was, or in the middle.
+    /// AF button: focus at the camera's current AF point. When the camera draws its own AF
+    /// frames no extra box is shown (0.5.6 drew one in the middle, a second green box); otherwise
+    /// a box marks the last tapped point, or the middle.
     func autofocusNow() async {
         guard let s = session else { return }
-        let point = focusMark?.point ?? CGPoint(x: 0.5, y: 0.5)
+        guard s.afFrames.isEmpty else {
+            _ = await s.autofocus()
+            return
+        }
+        let point = lastTapPoint ?? CGPoint(x: 0.5, y: 0.5)
         let mark = FocusMark(point: point, state: .focusing)
         focusMark = mark
         let ok = await s.autofocus()
         guard focusMark?.id == mark.id else { return }
+        if !s.afFrames.isEmpty {
+            focusMark = nil
+            return
+        }
         focusMark?.state = ok ? .focused : .failed
-        try? await Task.sleep(nanoseconds: 2_500_000_000)
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
         if focusMark?.id == mark.id { focusMark = nil }
     }
 
+    private var lastTapPoint: CGPoint?
+
     private func focus(_ s: CanonEOSSession, at point: CGPoint) async {
+        lastTapPoint = point
         let mark = FocusMark(point: point, state: .focusing)
         focusMark = mark
         let ok = await s.focus(at: point)
         guard focusMark?.id == mark.id else { return }
+        // One indicator only: when the camera draws its own AF frames, those show the result
+        // (green where it focused). The tap box was only the "working" pulse; drop it now so two
+        // green boxes never show at different places.
+        if !s.afFrames.isEmpty {
+            focusMark = nil
+            return
+        }
         focusMark?.state = ok ? .focused : .failed
-        // When the camera draws its own AF frame, that is the one to look at: clear the tap box sooner.
-        let hold: UInt64 = s.afFrames.isEmpty ? 2_500_000_000 : 700_000_000
-        try? await Task.sleep(nanoseconds: hold)
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
         if focusMark?.id == mark.id { focusMark = nil }
     }
 

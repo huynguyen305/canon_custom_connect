@@ -24,31 +24,19 @@ struct StylesView: View {
     @State private var fullScreen = false
     @State private var showSamples = false
     @State private var showOptions = false
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    private var isLandscape: Bool { verticalSizeClass == .compact }
 
     private let columns = [GridItem(.adaptive(minimum: 104), spacing: 8)]
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                // The big picture stays put while styles are tried below, like Lightroom's presets.
-                StyleStage(selection: looks.selection, sourceURL: previewURL, split: $split)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: stageHeight)
-                    .onTapGesture(count: 2) { fullScreen = true }
-                stageBar
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        familyChip("Của tôi (.cube)")
-                        ForEach(looks.families, id: \.self) { familyChip($0) }
-                    }
-                    .padding(.horizontal)
-                }
-                .padding(.vertical, 6)
-                styleStrip
-                Spacer(minLength: 0)
+            Group {
+                if isLandscape { landscapeLayout } else { portraitLayout }
             }
             .navigationTitle("Style màu (\(looks.builtIn.count))")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(isLandscape ? .hidden : .visible, for: .tabBar)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button { showOptions = true } label: { Image(systemName: "slider.horizontal.3") }
@@ -109,6 +97,89 @@ struct StylesView: View {
         }
     }
 
+    /// Portrait: picture on top, style picker underneath.
+    private var portraitLayout: some View {
+        VStack(spacing: 0) {
+            // The big picture stays put while styles are tried below, like Lightroom's presets.
+            StyleStage(selection: looks.selection, sourceURL: previewURL, split: $split)
+                .frame(maxWidth: .infinity)
+                .frame(height: stageHeight)
+                .onTapGesture(count: 2) { fullScreen = true }
+            stageBar
+            familyChips
+            styleStrip
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// Landscape: the picture fills the left, the style picker is a column on the right.
+    private var landscapeLayout: some View {
+        HStack(spacing: 0) {
+            StyleStage(selection: looks.selection, sourceURL: previewURL, split: $split)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onTapGesture(count: 2) { fullScreen = true }
+            Divider()
+            VStack(spacing: 0) {
+                stageBar
+                familyChips
+                styleGrid
+            }
+            .frame(width: 316)
+        }
+    }
+
+    private var familyChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack {
+                familyChip("Của tôi (.cube)")
+                ForEach(looks.families, id: \.self) { familyChip($0) }
+            }
+            .padding(.horizontal)
+        }
+        .padding(.vertical, 6)
+    }
+
+    /// Tiles of the chosen family, shared by the portrait row and the landscape grid.
+    @ViewBuilder
+    private var tileItems: some View {
+        if family == "Của tôi (.cube)" {
+            ForEach(looks.imported) { lut in
+                tile(name: lut.name, image: nil, selection: .imported(lut))
+            }
+            Button { importing = true } label: {
+                VStack(spacing: 4) {
+                    Image(systemName: "plus").font(.title2)
+                    Text("Nhập .cube").font(.caption2)
+                }
+                .frame(width: 88, height: 88)
+                .background(RoundedRectangle(cornerRadius: 8).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4])))
+            }
+            .buttonStyle(.plain)
+        } else {
+            tile(look: .neutral)
+            ForEach(looks.looks(in: family)) { tile(look: $0).id($0.id) }
+        }
+    }
+
+    /// Landscape: a vertical grid of tiles, three to a row.
+    private var styleGrid: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 8)], spacing: 10) {
+                    tileItems
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 12)
+                if family == "Của tôi (.cube)", let importError {
+                    Text(importError).font(.caption).foregroundStyle(.orange).padding(.horizontal)
+                }
+            }
+            .onAppear {
+                if case .builtIn(let r) = looks.selection { proxy.scrollTo(r.id, anchor: .center) }
+            }
+        }
+    }
+
     private var stageHeight: CGFloat {
         min(UIScreen.main.bounds.height * 0.46, UIScreen.main.bounds.width * 0.9)
     }
@@ -136,42 +207,20 @@ struct StylesView: View {
         .padding(.top, 8)
     }
 
-    /// One row of style tiles for the chosen family, scrolled sideways so the picture stays in view.
-    @ViewBuilder
+    /// Portrait: one row of style tiles, scrolled sideways so the picture stays in view.
     private var styleStrip: some View {
-        if family == "Của tôi (.cube)" {
-            VStack(alignment: .leading, spacing: 6) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 8) {
-                        ForEach(looks.imported) { lut in
-                            tile(name: lut.name, image: nil, selection: .imported(lut))
-                        }
-                        Button { importing = true } label: {
-                            VStack(spacing: 4) {
-                                Image(systemName: "plus").font(.title2)
-                                Text("Nhập .cube").font(.caption2)
-                            }
-                            .frame(width: 88, height: 88)
-                            .background(RoundedRectangle(cornerRadius: 8).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4])))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.horizontal)
-                }
-                if let importError { Text(importError).font(.caption).foregroundStyle(.orange).padding(.horizontal) }
-            }
-        } else {
+        VStack(alignment: .leading, spacing: 6) {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 8) {
-                        tile(look: .neutral)
-                        ForEach(looks.looks(in: family)) { tile(look: $0).id($0.id) }
-                    }
-                    .padding(.horizontal)
+                    LazyHStack(spacing: 8) { tileItems }
+                        .padding(.horizontal)
                 }
                 .onAppear {
                     if case .builtIn(let r) = looks.selection { proxy.scrollTo(r.id, anchor: .center) }
                 }
+            }
+            if family == "Của tôi (.cube)", let importError {
+                Text(importError).font(.caption).foregroundStyle(.orange).padding(.horizontal)
             }
         }
     }

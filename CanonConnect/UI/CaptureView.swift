@@ -47,8 +47,8 @@ struct CaptureView: View {
             HStack(spacing: 26) {
                 BackButton()
                 Spacer()
-                LiveOutputMenu()
-                ZoomButton()
+                LiveOutputMenu().needsCamera(model.session != nil)
+                ZoomButton().needsCamera(model.session != nil)
                 MirrorButton()
                 SettingsButton(show: $showSettings)
             }
@@ -68,11 +68,11 @@ struct CaptureView: View {
                 HStack {
                     LastCaptureButton()
                     Spacer()
-                    AFButton()
+                    AFButton().needsCamera(model.session != nil)
                     Spacer()
-                    ShutterButton()
+                    ShutterButton().needsCamera(model.session != nil)
                     Spacer()
-                    PhotoVideoSwitch()
+                    PhotoVideoSwitch().needsCamera(model.session != nil)
                     Spacer()
                     Button { withAnimation { expanded.toggle() } } label: {
                         Image(systemName: expanded ? "chevron.down" : "chevron.up")
@@ -102,9 +102,9 @@ struct CaptureView: View {
             VStack(spacing: 0) {
                 BackButton()
                 Spacer()
-                LiveOutputMenu()
+                LiveOutputMenu().needsCamera(model.session != nil)
                 Spacer().frame(height: 26)
-                ZoomButton()
+                ZoomButton().needsCamera(model.session != nil)
                 Spacer().frame(height: 26)
                 MirrorButton()
                 Spacer().frame(height: 26)
@@ -124,11 +124,11 @@ struct CaptureView: View {
                 VStack(spacing: 0) {
                     LastCaptureButton()
                     Spacer()
-                    PhotoVideoSwitch()
+                    PhotoVideoSwitch().needsCamera(model.session != nil)
                     Spacer()
-                    ShutterButton()
+                    ShutterButton().needsCamera(model.session != nil)
                     Spacer()
-                    AFButton()
+                    AFButton().needsCamera(model.session != nil)
                     Spacer()
                     Button { withAnimation { expanded.toggle() } } label: {
                         Image(systemName: expanded ? "chevron.right" : "chevron.left")
@@ -1379,5 +1379,15 @@ struct SettingIcon: View {
         case 0x23: return "3"
         default: return "?"
         }
+    }
+}
+
+
+extension View {
+    /// Camera-only controls: dimmed and not tappable until a camera is connected.
+    func needsCamera(_ connected: Bool) -> some View {
+        disabled(!connected)
+            .opacity(connected ? 1 : 0.3)
+            .animation(.easeInOut(duration: 0.2), value: connected)
     }
 }
