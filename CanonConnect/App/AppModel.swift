@@ -72,6 +72,17 @@ final class AppModel: ObservableObject {
         didSet { UserDefaults.standard.set(showCameraLevel, forKey: "ui.showCameraLevel") }
     }
 
+    /// True while the app waits for a Wi-Fi camera that went away (turned off, asleep, out of range).
+    @Published private(set) var reconnecting = false
+    /// Over Wi-Fi: lighter live view (fewer event polls, smaller decode) for more frames per second.
+    @Published var preferFrameRate = UserDefaults.standard.object(forKey: "wifi.preferFPS") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(preferFrameRate, forKey: "wifi.preferFPS")
+            session?.preferFrameRate = preferFrameRate
+        }
+    }
+    private var reconnectTask: Task<Void, Never>?
+
     var isWiFi: Bool { session?.transport.kind == .wifi }
 
     let looks = LookStore()
@@ -132,6 +143,7 @@ final class AppModel: ObservableObject {
     func connectWiFi() async {
         let host = wifiHost.trimmingCharacters(in: .whitespaces)
         guard !host.isEmpty, !wifiBusy else { return }
+        stopReconnecting()
         if session != nil { disconnect() }
         UserDefaults.standard.set(host, forKey: "wifi.host")
         wifiBusy = true
@@ -164,6 +176,82 @@ final class AppModel: ObservableObject {
         await begin(with: t)
     }
 
+    // MARK: Wi-Fi reconnect
+
+    /// The camera stopped answering. Keep the screen calm and quietly try again until it is back.
+    private func wifiLinkLost(_ transport: PTPIPTransport) {
+        guard let s = session, s.transport === transport else { return }
+        batteryTask?.cancel()
+        batteryTask = nil
+        s.stop()
+        transport.close()
+        session = nil
+        liveImage = nil
+        if isRecording { Task { await toggleRecording() } }
+        reconnecting = true
+        status = "Máy ảnh đã tắt hoặc mất Wi-Fi. App sẽ tự nối lại khi máy bật lên."
+        DebugLog.note("Wi-Fi: waiting for the camera to come back")
+        startReconnecting()
+    }
+
+    private func startReconnecting() {
+        reconnectTask?.cancel()
+        reconnectTask = Task { [weak self] in
+            let started = Date()
+            var attempt = 0
+            while !Task.isCancelled, Date().timeIntervalSince(started) < 15 * 60 {
+                attempt += 1
+                guard let self else { return }
+                if await self.tryReconnect(scan: attempt % 8 == 0) { return }
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.reconnecting = false
+            self.status = "Sau 15 phút máy ảnh chưa bật lại. Khi sẵn sàng, anh bấm Kết nối ở tab Kết nối."
+        }
+    }
+
+    /// One quiet attempt: the saved address first; every eighth try, search the whole network
+    /// in case the camera got a new address from the router.
+    private func tryReconnect(scan: Bool) async -> Bool {
+        var host = wifiHost
+        if scan, let ip = WiFiFinder.localIPv4(),
+           let found = await WiFiFinder.find(near: ip, preferring: host, progress: { _, _ in }) {
+            host = found.host
+        }
+        guard !host.isEmpty, !Task.isCancelled,
+              let d = try? await PTPIPTransport.fetchDescription(host: host, timeout: 1.5),
+              d.mode == .eosUtility else { return false }
+        DebugLog.note("Wi-Fi: camera is back at \(host), reconnecting")
+        let t = PTPIPTransport(host: host)
+        await PTPIPTransport.ssdpSearch(host: host)
+        do {
+            // Same identity as before, so the camera reconnects without asking again.
+            try await t.connect(pairingWait: 20)
+        } catch {
+            t.close()
+            DebugLog.note("Wi-Fi: reconnect failed: \(error)")
+            return false
+        }
+        guard !Task.isCancelled else { t.close(); return false }
+        wifiHost = host
+        UserDefaults.standard.set(host, forKey: "wifi.host")
+        reconnecting = false
+        reconnectTask = nil
+        await begin(with: t)
+        status = "Đã nối lại với máy ảnh qua Wi-Fi"
+        return true
+    }
+
+    func stopReconnecting() {
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        if reconnecting {
+            reconnecting = false
+            status = "Đã dừng chờ máy ảnh"
+        }
+    }
+
     /// Forgets this phone's pairing identity so the camera asks again on the next connection.
     func forgetWiFiPairing() {
         PTPIPTransport.resetIdentity()
@@ -171,6 +259,7 @@ final class AppModel: ObservableObject {
     }
 
     private func cameraReady(_ cam: ICCameraDevice) async {
+        stopReconnecting()
         if isWiFi { disconnect(message: "Chuyển sang cáp USB-C") }
         card.attach(cam)
         await begin(with: USBPTPTransport(camera: cam))
@@ -178,6 +267,15 @@ final class AppModel: ObservableObject {
 
     private func begin(with transport: PTPTransport) async {
         let s = CanonEOSSession(transport: transport)
+        s.preferFrameRate = preferFrameRate
+        if let wifi = transport as? PTPIPTransport {
+            wifi.onLinkLost = { [weak self, weak wifi] in
+                Task { @MainActor in
+                    guard let self, let wifi else { return }
+                    self.wifiLinkLost(wifi)
+                }
+            }
+        }
         s.onLiveFrame = { [weak self] frame in self?.handleFrame(frame) }
         captures.attach(s)
         session = s
@@ -204,6 +302,9 @@ final class AppModel: ObservableObject {
     }
 
     func disconnect(message: String = "Đã ngắt kết nối") {
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        reconnecting = false
         batteryTask?.cancel()
         batteryTask = nil
         session?.stop()

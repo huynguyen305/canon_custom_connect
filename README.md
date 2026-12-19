@@ -2,7 +2,7 @@
 
 App iOS (SwiftUI) để chụp tethering với Canon EOS RP: chụp xong là ảnh về iPhone ngay, không phải rút thẻ hay chờ Canon Camera Connect.
 
-> **Trạng thái:** v0.5. Kết nối bằng cáp USB-C (đã chạy trên EOS RP thật, v0.1 đến v0.4) hoặc Wi-Fi ở chế độ Remote control (EOS Utility) của máy ảnh (mới ở v0.5, **chưa thử trên máy thật**). v0.5 cũng đưa thước cân bằng trở lại, lần này lấy từ cảm biến của máy ảnh qua dữ liệu live view, chỉ hiện khi máy gửi dữ liệu này.
+> **Trạng thái:** v0.5.1. Kết nối bằng cáp USB-C (chạy trên EOS RP thật từ v0.1) hoặc Wi-Fi ở chế độ Remote control (EOS Utility) (v0.5 đã ghép đôi và mở phiên được trên RP ngày 19/12/2026). v0.5.1 sửa live view Wi-Fi lúc được lúc không, tự nối lại khi máy ảnh tắt rồi bật, và thêm chế độ ưu tiên tốc độ live view qua Wi-Fi. Các sửa đổi của v0.5.1 **chưa thử trên máy thật**.
 
 ### Tính năng và mức độ sẵn sàng
 
@@ -16,6 +16,8 @@ App iOS (SwiftUI) để chụp tethering với Canon EOS RP: chụp xong là ả
 | Servo AF và kiểu AF | USB-C | Mới (v0.4), chưa thử | Ô AF chọn One Shot hoặc Servo; ô Kiểu AF chọn Khuôn mặt + Bám, 1 điểm, Vùng, Mở rộng, Điểm nhỏ. Máy từ chối giá trị không hỗ trợ và nhật ký ghi lại |
 | Chụp liên tiếp | USB-C | Mới (v0.4), chưa thử | Đặt chế độ chụp liên tiếp rồi giữ nút chụp trên app; thả tay là dừng |
 | Kết nối Wi-Fi (EOS Utility, PTP/IP) | Wi-Fi | Mới (v0.5), chưa thử | Dò máy (SSDP và mô tả UPnP cổng 49152) rồi mới ghép đôi trên cổng 15740, đúng trình tự EOS Utility. Ảnh tự về, live view và chỉnh thông số chạy như cáp nhưng chậm hơn |
+| Tự nối lại Wi-Fi | Wi-Fi | Mới (v0.5.1), chưa thử | Khi máy ảnh ngừng trả lời quá 8 giây (tắt máy, máy ngủ, ra khỏi vùng sóng), app báo nhẹ trên màn Chụp và thử lại mỗi 3 giây trong 15 phút, cứ 8 lần thì dò lại cả mạng phòng khi máy đổi địa chỉ. Giữ nguyên mã ghép đôi nên máy không hỏi lại |
+| Wi-Fi: ưu tiên tốc độ live view | Wi-Fi | Mới (v0.5.1), chưa thử | Khi bật, app hỏi sự kiện máy ảnh khoảng mỗi giây thay vì 5 lần mỗi giây để kênh lệnh dành cho khung hình, và giải mã hình ở cạnh dài 1024 điểm ảnh. Máy ảnh không có lệnh chọn chất lượng live view, nên dung lượng mỗi khung không đổi |
 | Thước cân bằng của máy ảnh | Mọi | Mới (v0.5), chưa thử | Đọc khối 0x10 trong dữ liệu live view (nghiêng ngang, chúc ngóc, đơn vị 1/100 độ). Không dùng cảm biến điện thoại. Không hiện gì nếu máy không gửi |
 | Khung lấy nét tại điểm chạm | USB-C | Mới (v0.2), chưa thử | Trắng khi đang lấy nét, xanh khi máy nhận lệnh, cam khi lỗi. Màu dựa trên phản hồi của lệnh nửa nút chụp, chưa đọc được vùng AF thật của máy |
 | Thông tin kiểu Canon trên live view | Mọi | Mới (v0.2), chưa thử | Chế độ chụp, AF, đo sáng, số ảnh còn lại, pin, Tv, Av, thang EV, ISO, WB. v0.4: pin hiện theo vạch vì máy chỉ báo 4 mức qua USB (0xD111); mã chế độ chụp cần hiệu chỉnh theo log |

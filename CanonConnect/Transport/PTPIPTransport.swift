@@ -17,6 +17,12 @@ final class PTPIPTransport: PTPTransport {
     let host: String
     let kind: TransportKind = .wifi
     private(set) var description: CanonUPnP.Description?
+    /// Called once, from any thread, when the camera stops answering: it was turned off,
+    /// went to sleep or left the Wi-Fi. The app then reconnects by itself.
+    var onLinkLost: (() -> Void)?
+    private let lostOnce = ResumeOnce()
+    private var closing = false
+    private var connected = false
     private var command: NWConnection?
     private var event: NWConnection?
     private var commandBuffer = Data()
@@ -155,12 +161,39 @@ final class PTPIPTransport: PTPTransport {
             throw TransportError.handshakeFailed("kênh sự kiện không mở được")
         }
         startEventReader(evt, buffer: eventBuffer)
+        watch(cmd)
+        watch(evt)
 
         // As EOS Utility opens: device info, then OpenSession 0x41, both as transaction 0.
         transactionID = 0
         _ = try? await execute(PTPOperation(PTPOp.getDeviceInfo), sending: nil)
         transactionID = 0
         try await run(PTPOp.openSession, [0x41])
+        connected = true
+    }
+
+    /// Reports the link as lost when either connection fails or loses its route.
+    private func watch(_ c: NWConnection) {
+        c.stateUpdateHandler = { [weak self] state in
+            switch state {
+            case .failed(let err):
+                self?.linkLost("connection failed: \(err.localizedDescription)")
+            case .waiting(let err):
+                self?.linkLost("no route: \(err.localizedDescription)")
+            case .cancelled:
+                self?.linkLost("connection closed")
+            default:
+                break
+            }
+        }
+    }
+
+    private func linkLost(_ why: String) {
+        guard connected, !closing, lostOnce.claim() else { return }
+        DebugLog.note("Wi-Fi: link lost (\(why))")
+        command?.cancel()
+        event?.cancel()
+        onLinkLost?()
     }
 
     /// The camera's name in Init_Command_Ack: GUID (16 bytes) after the connection number.
@@ -175,10 +208,13 @@ final class PTPIPTransport: PTPTransport {
     /// Answers keep-alive probes on the event connection; Canon events come from GetEvent polling.
     private func startEventReader(_ c: NWConnection, buffer: Data) {
         let q = queue
-        eventTask = Task.detached {
+        eventTask = Task.detached { [weak self] in
             var buf = buffer
             while !Task.isCancelled {
-                guard let packet = try? await Self.readPacket(c, buffer: &buf, queue: q, timeout: nil) else { return }
+                guard let packet = try? await Self.readPacket(c, buffer: &buf, queue: q, timeout: nil) else {
+                    self?.linkLost("event channel closed")
+                    return
+                }
                 if packet.type == PTPIPPacketType.probeRequest.rawValue {
                     try? await Self.write(c, PTPIP.probeResponse())
                 }
@@ -200,6 +236,7 @@ final class PTPIPTransport: PTPTransport {
         } catch {
             await lock.unlock()
             DebugLog.note("wifi op \(DebugLog.hex(op.code)) failed: \(error.localizedDescription)")
+            if command != nil { linkLost("op \(DebugLog.hex(op.code)): \(error.localizedDescription)") }
             throw error
         }
     }
@@ -215,8 +252,9 @@ final class PTPIPTransport: PTPTransport {
         }
         var incoming = Data()
         while true {
-            // 15 s without any byte means the link is gone (a big RAW still streams steadily).
-            let packet = try await readPacket(cmd, timeout: 15)
+            // 8 s without any byte means the camera is gone (a big RAW still streams steadily,
+            // and events are polled several times a second, so a turned-off camera shows fast).
+            let packet = try await readPacket(cmd, timeout: 8)
             switch PTPIPPacketType(rawValue: packet.type) {
             case .startData?:
                 if let total = ByteReader(packet.body).u64(at: 4), total < 512 << 20 {
@@ -236,6 +274,7 @@ final class PTPIPTransport: PTPTransport {
     }
 
     func close() {
+        closing = true
         eventTask?.cancel()
         eventTask = nil
         if let cmd = command {
@@ -295,9 +334,16 @@ final class PTPIPTransport: PTPTransport {
         }
     }
 
-    static func write(_ c: NWConnection, _ data: Data) async throws {
+    /// One send. Times out (and cancels the connection) when the camera stops taking data,
+    /// which is what happens when it is turned off without closing the connection.
+    static func write(_ c: NWConnection, _ data: Data, timeout: TimeInterval = 8) async throws {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            let once = ResumeOnce()
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+                if once.claim() { c.cancel(); cont.resume(throwing: TransportError.timeout) }
+            }
             c.send(content: data, completion: .contentProcessed { error in
+                guard once.claim() else { return }
                 if let error { cont.resume(throwing: error) } else { cont.resume() }
             })
         }

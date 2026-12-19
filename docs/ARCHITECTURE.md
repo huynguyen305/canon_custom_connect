@@ -30,6 +30,8 @@ EOS RP ──USB-C──> ImageCaptureCore (ICCameraDevice.requestSendPTPCommand
 
 - **Wi-Fi (`PTPIPTransport`):** máy ảnh ở chế độ Remote control (EOS Utility). Trình tự: (1) SSDP M-SEARCH unicast tới máy cổng 1900 và GET `/upnp/CameraDevDesc.xml` cổng 49152 (thiếu bước này máy bỏ qua yêu cầu ghép đôi, nguyên nhân v0.2 hỏng); (2) Init_Command_Request với GUID cố định lưu trong UserDefaults và tên "CanonConnect", chờ tới 60 giây để người dùng bấm OK trên máy; (3) kênh sự kiện Init_Event_Request, tự trả lời Probe_Request; (4) GetDeviceInfo và OpenSession(0x41) với transaction 0. Sau đó mọi lệnh đi qua `execute` như USB, có `AsyncLock`. `WiFiFinder` dò cả mạng con qua cổng 49152 (không đụng cổng 15740), ưu tiên máy tự báo là EOS Utility. Phần phân tích gói và mô tả UPnP nằm trong `EOSCore/PTPIP.swift` và có kiểm thử.
 
+- **Mất kết nối Wi-Fi (v0.5.1):** `PTPIPTransport` báo `onLinkLost` một lần khi một kết nối TCP hỏng, mất đường đi, kênh sự kiện đóng, hoặc một lệnh quá 8 giây không có byte nào (gửi cũng có hạn 8 giây). `AppModel` dọn phiên, hiện trạng thái chờ và thử lại: GET mô tả UPnP ở địa chỉ cũ, cứ 8 lần thì dò cả mạng, thấy máy ở chế độ EOS Utility thì SSDP rồi ghép đôi với cùng GUID. Live view chờ `CanonEOSSession.isReady` (sau remote mode, event mode và lần GetEvent đầu) vì trước đó RP trả 0x2003 cho InitiateViewfinder, và gửi lại EVF output nếu 1,5 giây không có khung hình.
+
 Mọi lệnh và phản hồi được ghi vào `DebugLog`, một bộ đệm vòng 3000 dòng trong app. Màn Nhật ký chẩn đoán cho xem và chia sẻ file log ngay trên iPhone.
 
 ### Thước cân bằng (v0.5)

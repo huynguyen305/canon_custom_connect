@@ -24,6 +24,16 @@ struct ConnectView: View {
                     Text("Cáp USB-C")
                 }
 
+                if model.reconnecting {
+                    Section {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("Đang chờ máy ảnh bật lại. Khi máy lên Wi-Fi, app tự nối tiếp, không cần ghép đôi lại.")
+                                .font(.callout)
+                        }
+                        Button("Dừng chờ", role: .cancel) { model.stopReconnecting() }
+                    }
+                }
                 Section {
                     Button {
                         Task { await model.findCameraOnWiFi() }

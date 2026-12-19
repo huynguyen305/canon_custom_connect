@@ -324,8 +324,13 @@ struct LiveViewPane: View {
                         .scaleEffect(x: model.mirrorLiveView ? -1 : 1, y: 1)
                 } else {
                     VStack(spacing: 6) {
-                        Image(systemName: "camera.viewfinder").font(.largeTitle)
-                        Text(model.session == nil ? "Chưa kết nối" :
+                        if model.reconnecting {
+                            ProgressView().tint(.white)
+                        } else {
+                            Image(systemName: "camera.viewfinder").font(.largeTitle)
+                        }
+                        Text(model.reconnecting ? "Máy ảnh đã tắt hoặc mất Wi-Fi.\nĐang chờ máy bật lại để nối tiếp…" :
+                                model.session == nil ? "Chưa kết nối" :
                                 (model.liveOutput == .camera ? "Live view đang hiện trên máy ảnh" : "Đang mở live view…"))
                             .font(.caption)
                     }
@@ -1081,10 +1086,11 @@ struct CaptureSettingsSheet: View {
                     }
                     Toggle("Thông số trên live view", isOn: $model.showInfoOverlay)
                     Toggle("Thước cân bằng của máy ảnh", isOn: $model.showCameraLevel)
+                    Toggle("Wi-Fi: ưu tiên tốc độ live view", isOn: $model.preferFrameRate)
                 } header: {
                     Text("Hiển thị")
                 } footer: {
-                    Text("Thước cân bằng lấy từ cảm biến của máy ảnh, chỉ hiện khi máy ảnh gửi dữ liệu này kèm live view.")
+                    Text("Thước cân bằng lấy từ cảm biến của máy ảnh, chỉ hiện khi máy ảnh gửi dữ liệu này kèm live view. Ưu tiên tốc độ: khi nối Wi-Fi, app hỏi thông số máy ảnh thưa hơn (khoảng mỗi giây) và giải mã hình nhỏ hơn để có nhiều khung hình mỗi giây hơn. Máy ảnh không cho chọn chất lượng hình live view nên dung lượng mỗi khung vẫn như cũ.")
                 }
                 Section {
                     Toggle("Xem trước style trên live view", isOn: $model.previewLook)

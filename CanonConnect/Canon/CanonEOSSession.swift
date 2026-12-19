@@ -41,6 +41,12 @@ final class CanonEOSSession: ObservableObject {
     private var liveTask: Task<Void, Never>?
     private var keepAliveTask: Task<Void, Never>?
     private var levelRequested = false
+    /// Set once remote mode, event mode and the first event dump are done. Live view waits for
+    /// it: over Wi-Fi the RP answers InitiateViewfinder with 0x2003 before remote mode is set.
+    private(set) var isReady = false
+    /// Over Wi-Fi, poll camera events less often while live view runs so the single command
+    /// channel serves more frames. Events still arrive, about once a second.
+    var preferFrameRate = true
     private var lastChunkLog: [UInt32: (Date, Data)] = [:]
     private var frameTimes: [CFTimeInterval] = []
 
@@ -63,11 +69,13 @@ final class CanonEOSSession: ObservableObject {
         } catch {
             lastError = error.localizedDescription
         }
+        isReady = true
         eventTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
                 do { try await self.pollEvents() } catch { self.lastError = error.localizedDescription }
-                try? await Task.sleep(nanoseconds: 200_000_000)
+                let slow = self.transport.kind == .wifi && self.isLiveViewOn && self.preferFrameRate
+                try? await Task.sleep(nanoseconds: slow ? 1_000_000_000 : 200_000_000)
             }
         }
         keepAliveTask = Task { [weak self] in
@@ -237,7 +245,17 @@ final class CanonEOSSession: ObservableObject {
 
     func startLiveView() async {
         guard !isLiveViewOn, liveOutput != .camera else { return }
-        _ = try? await transport.run(CanonOp.initiateViewfinder)
+        // Wait for start() (up to 20 s): commands sent before remote mode is set are refused.
+        for _ in 0..<200 where !isReady { try? await Task.sleep(nanoseconds: 100_000_000) }
+        guard !isLiveViewOn else { return }
+        if let r = try? await transport.execute(PTPOperation(CanonOp.initiateViewfinder), sending: nil),
+           !r.response.isOK {
+            DebugLog.note("InitiateViewfinder -> \(DebugLog.hex(r.response.code))")
+        }
+        if transport.kind == .wifi, values[.evfMode] != 1 {
+            // EOS Utility turns the EVF mode on before choosing where live view goes.
+            await set(.evfMode, 1)
+        }
         await set(.evfOutputDevice, liveOutput.rawValue)
         // Ask for the electronic level so live view data carries record 0x10. Best effort:
         // some bodies send it anyway, some refuse the request.
@@ -247,18 +265,31 @@ final class CanonEOSSession: ObservableObject {
         isLiveViewOn = true
         liveTask = Task { [weak self] in
             var misses = 0
+            var rearmed = 0
+            var loggedCode: UInt16?
             while !Task.isCancelled {
                 guard let self else { return }
                 do {
                     let (resp, data) = try await self.transport.execute(
                         PTPOperation(CanonOp.getViewFinderData, [0x0020_0000]), sending: nil)
+                    if !resp.isOK, resp.code != loggedCode {
+                        loggedCode = resp.code
+                        DebugLog.note("Live view frame refused: \(DebugLog.hex(resp.code))")
+                    }
                     if resp.isOK {
                         self.logExtraChunks(data)
                         let level = LiveViewFrame.level(data)
                         if level != self.cameraLevel { self.cameraLevel = level }
                     }
-                    if resp.isOK, let jpeg = LiveViewFrame.extractJPEG(data), let image = Self.decode(jpeg) {
+                    let maxPixel = self.transport.kind == .wifi && self.preferFrameRate ? 1024 : 0
+                    let jpeg = resp.isOK ? LiveViewFrame.extractJPEG(data) : nil
+                    var decoded: CGImage?
+                    if let jpeg {
+                        decoded = await Task.detached(priority: .userInitiated) { Self.decode(jpeg, maxPixel: maxPixel) }.value
+                    }
+                    if let image = decoded {
                         misses = 0
+                        rearmed = 0
                         self.noteFrame(image)
                         self.onLiveFrame?(image)
                     } else {
@@ -268,6 +299,14 @@ final class CanonEOSSession: ObservableObject {
                 } catch {
                     misses += 1
                     try? await Task.sleep(nanoseconds: 200_000_000)
+                }
+                // No frame for about 1.5 s: ask the camera again to send live view here. Over
+                // Wi-Fi the RP sometimes drops the output setting right after connecting.
+                if misses == 30, rearmed < 3 {
+                    rearmed += 1
+                    DebugLog.note("Live view: no frame, re-sending output \(self.liveOutput) (try \(rearmed))")
+                    _ = try? await self.transport.run(CanonOp.initiateViewfinder)
+                    await self.set(.evfOutputDevice, self.liveOutput.rawValue)
                 }
                 if misses > 100 {
                     self.lastError = "Live view không có hình. Thử tắt rồi bật lại."
@@ -346,6 +385,17 @@ final class CanonEOSSession: ObservableObject {
         _ = try? await transport.execute(PTPOperation(CanonOp.setRequestRollingPitchingLevel, [0]), sending: nil)
         await set(.evfOutputDevice, CanonEVFOutput.camera.rawValue)
         _ = try? await transport.run(CanonOp.terminateViewfinder)
+    }
+
+    /// Decodes a live view JPEG. With `maxPixel` > 0 the image is decoded at a reduced size,
+    /// which costs the phone less work per frame.
+    nonisolated static func decode(_ jpeg: Data, maxPixel: Int) -> CGImage? {
+        guard maxPixel > 0 else { return decode(jpeg) }
+        guard let src = CGImageSourceCreateWithData(jpeg as CFData, nil) else { return nil }
+        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                     kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+                                     kCGImageSourceShouldCacheImmediately: true]
+        return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
     }
 
     nonisolated static func decode(_ jpeg: Data) -> CGImage? {
