@@ -66,3 +66,16 @@ Mỗi style là một `LookRecipe` gồm các tham số (phơi sáng, tương ph
 ### Kiểm thử
 
 `Packages/EOSCore` chứa toàn bộ phần logic không phụ thuộc phần cứng và có unit test chạy trên CI. Phần còn lại (ImageCaptureCore, live view, AVAssetWriter) cần máy ảnh và iPhone thật.
+
+## Phone library and Photos (v0.5.8)
+
+A file is stored once. After `PhotoSaver` writes a shot to Photos it returns the asset's
+local identifier; `CaptureCoordinator.adopt` then moves the app's copy into a small cache
+(`Caches/FromPhotos`, capped at 120 MB, newest kept) and records the link in
+`Captures/.photos-links.json`. The Ảnh tab shows those items from Photos
+(`PHImageManager` for thumbnails and the viewer) and copies the original back with
+`PHAssetResourceManager` only to share or edit RAW. Deleting such an item deletes it from
+Photos (iOS confirms, it goes to Recently Deleted). Without read access to Photos the app
+keeps its own copy, so nothing disappears. "Dọn bản trùng với Ảnh" matches copies left by
+older versions to Photos by shooting time, pixel size and type, using a tiny colour
+signature to tell a styled copy from its original.

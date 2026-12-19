@@ -1,39 +1,49 @@
 import Foundation
 import Photos
+import UIKit
 import UniformTypeIdentifiers
+import EOSCore
 
-/// Writes shots into the system Photos library (add-only permission).
+/// Writes shots into the system Photos library and returns the new asset's id,
+/// so the app can show the photo from Photos instead of keeping a second copy.
 enum PhotoSaver {
+    /// Asks for full access first (needed to show saved photos from Photos in the app);
+    /// falls back to add-only so saving still works if the user refuses reading.
     static func ensureAccess() async -> Bool {
-        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-        return status == .authorized || status == .limited
+        let rw = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        if rw == .authorized || rw == .limited { return true }
+        let add = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        return add == .authorized || add == .limited
     }
 
-    static func savePhoto(data: Data, uti: String?) async throws {
+    private final class IDBox: @unchecked Sendable { var id: String? }
+
+    @discardableResult
+    static func savePhoto(data: Data, uti: String?, creationDate: Date? = nil, fileName: String? = nil) async throws -> String? {
+        let box = IDBox()
+        try await PHPhotoLibrary.shared().performChanges {
+            let req = PHAssetCreationRequest.forAsset()
+            if let creationDate { req.creationDate = creationDate }
+            let opts = PHAssetResourceCreationOptions()
+            opts.uniformTypeIdentifier = uti
+            opts.originalFilename = fileName
+            req.addResource(with: .photo, data: data, options: opts)
+            box.id = req.placeholderForCreatedAsset?.localIdentifier
+        }
+        return box.id
+    }
+
+    @discardableResult
+    static func saveVideo(at url: URL) async throws -> String? {
+        let box = IDBox()
         try await PHPhotoLibrary.shared().performChanges {
             let req = PHAssetCreationRequest.forAsset()
             let opts = PHAssetResourceCreationOptions()
-            opts.uniformTypeIdentifier = uti
-            req.addResource(with: .photo, data: data, options: opts)
+            opts.originalFilename = url.lastPathComponent
+            req.addResource(with: .video, fileURL: url, options: opts)
+            box.id = req.placeholderForCreatedAsset?.localIdentifier
         }
-    }
-
-    /// Saves a photo with an explicit date, so a styled copy of an old picture sits next to it.
-    static func savePhoto(data: Data, uti: String?, creationDate: Date?) async throws {
-        try await PHPhotoLibrary.shared().performChanges {
-            let req = PHAssetCreationRequest.forAsset()
-            req.creationDate = creationDate
-            let opts = PHAssetResourceCreationOptions()
-            opts.uniformTypeIdentifier = uti
-            req.addResource(with: .photo, data: data, options: opts)
-        }
-    }
-
-    static func saveVideo(at url: URL) async throws {
-        try await PHPhotoLibrary.shared().performChanges {
-            let req = PHAssetCreationRequest.forAsset()
-            req.addResource(with: .video, fileURL: url, options: nil)
-        }
+        return box.id
     }
 
     static func uti(forFileName name: String) -> String? {
@@ -44,5 +54,109 @@ enum PhotoSaver {
         case "cr2": return "com.canon.cr2-raw-image"
         default: return nil
         }
+    }
+}
+
+/// Reads photos the app saved to Photos: thumbnails, full files on demand, delete.
+enum PhotosLibrary {
+    static var canRead: Bool {
+        let s = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        return s == .authorized || s == .limited
+    }
+
+    static func asset(_ id: String) -> PHAsset? {
+        PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject
+    }
+
+    /// Which of these ids still exist (the user may have deleted some in Photos).
+    static func existing(_ ids: [String]) -> Set<String> {
+        guard !ids.isEmpty else { return [] }
+        var found = Set<String>()
+        PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil).enumerateObjects { a, _, _ in
+            found.insert(a.localIdentifier)
+        }
+        return found
+    }
+
+    static func image(_ id: String, maxPixel: Int) async -> UIImage? {
+        guard let a = asset(id) else { return nil }
+        let opts = PHImageRequestOptions()
+        opts.isNetworkAccessAllowed = true
+        opts.deliveryMode = .highQualityFormat
+        opts.resizeMode = .fast
+        let size = CGSize(width: maxPixel, height: maxPixel)
+        return await withCheckedContinuation { (c: CheckedContinuation<UIImage?, Never>) in
+            PHImageManager.default().requestImage(for: a, targetSize: size, contentMode: .aspectFit, options: opts) { img, _ in
+                c.resume(returning: img)
+            }
+        }
+    }
+
+    /// Writes the asset's original file (the JPEG, CR3 or video the camera made) to `url`.
+    static func export(_ id: String, kind: CapturedFileKind, to url: URL) async -> Bool {
+        guard let a = asset(id) else { return false }
+        let all = PHAssetResource.assetResources(for: a)
+        let pick: PHAssetResource?
+        if kind == .video {
+            pick = all.first { $0.type == .video } ?? all.first { $0.type == .fullSizeVideo }
+        } else if kind == .raw {
+            pick = all.first { $0.type == .alternatePhoto } ?? all.first { $0.type == .photo }
+        } else {
+            pick = all.first { $0.type == .photo } ?? all.first { $0.type == .fullSizePhoto }
+        }
+        guard let res = pick else { return false }
+        try? FileManager.default.removeItem(at: url)
+        let opts = PHAssetResourceRequestOptions()
+        opts.isNetworkAccessAllowed = true
+        return await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+            PHAssetResourceManager.default().writeData(for: res, toFile: url, options: opts) { error in
+                c.resume(returning: error == nil)
+            }
+        }
+    }
+
+    /// Deletes from Photos. iOS asks the user to confirm, and items go to Recently Deleted.
+    static func delete(_ ids: [String]) async -> Bool {
+        let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
+        guard assets.count > 0 else { return true }
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                PHAssetChangeRequest.deleteAssets(assets)
+            }
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Photos (images) taken within a second of `date`, used to match old in-app copies to Photos.
+    static func images(near date: Date, mediaType: PHAssetMediaType) -> [PHAsset] {
+        let opts = PHFetchOptions()
+        opts.predicate = NSPredicate(format: "creationDate >= %@ AND creationDate <= %@",
+                                     date.addingTimeInterval(-1) as NSDate, date.addingTimeInterval(1) as NSDate)
+        var out: [PHAsset] = []
+        PHAsset.fetchAssets(with: mediaType, options: opts).enumerateObjects { a, _, _ in out.append(a) }
+        return out
+    }
+
+    /// Average colour of a tiny version of the picture, to tell a styled copy from its original.
+    static func signature(of image: UIImage?) -> SIMD3<Double>? {
+        guard let cg = image?.cgImage else { return nil }
+        let w = 8, h = 8
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let drawn: Bool = px.withUnsafeMutableBytes { buf in
+            guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.interpolationQuality = .medium
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn else { return nil }
+        var sum = SIMD3<Double>(0, 0, 0)
+        for i in 0..<(w * h) {
+            sum += SIMD3(Double(px[i * 4]), Double(px[i * 4 + 1]), Double(px[i * 4 + 2]))
+        }
+        return sum / Double(w * h)
     }
 }

@@ -3,18 +3,51 @@ import CoreImage
 import ImageIO
 import UniformTypeIdentifiers
 import UIKit
+import Photos
 import EOSCore
 
 struct CapturedItem: Identifiable, Hashable {
     let id: String
+    /// The file in the app, or for a photo kept only in Photos, the cache path it is copied to when needed.
     let url: URL
     let kind: CapturedFileKind
     let date: Date
-    var isStyledCopy: Bool { url.lastPathComponent.contains("_style") }
+    /// Set when the photo lives in the iPhone's Photos library and the app keeps no copy of its own.
+    var assetID: String? = nil
+    var name: String = ""
+
+    init(url: URL, kind: CapturedFileKind, date: Date) {
+        self.id = url.path
+        self.url = url
+        self.kind = kind
+        self.date = date
+        self.name = url.lastPathComponent
+    }
+
+    init(assetID: String, name: String, kind: CapturedFileKind, date: Date) {
+        self.id = "ph:" + assetID
+        self.url = CaptureCoordinator.cacheURL(assetID: assetID, name: name)
+        self.kind = kind
+        self.date = date
+        self.assetID = assetID
+        self.name = name
+    }
+
+    var isStyledCopy: Bool { name.contains("_style") }
+    var inPhotos: Bool { assetID != nil }
+    var hasLocalFile: Bool { FileManager.default.fileExists(atPath: url.path) }
 }
 
-/// Pulls every new shot from the camera (JPEG first, RAW after), keeps a copy in the app,
-/// saves to Photos, and writes an extra styled JPEG when a look is selected.
+/// A photo saved to Photos that the app shows from there. Stored in Captures/.photos-links.json.
+struct PhotosLink: Codable, Hashable {
+    let assetID: String
+    let name: String
+    let date: Date
+}
+
+/// Pulls every new shot from the camera (JPEG first, RAW after), saves to Photos, and writes an
+/// extra styled JPEG when a look is selected. A file saved to Photos is not kept twice: the app
+/// remembers the Photos id, drops its own copy and reads the photo back from Photos.
 @MainActor
 final class CaptureCoordinator: ObservableObject {
     @Published private(set) var items: [CapturedItem] = []
@@ -46,6 +79,26 @@ final class CaptureCoordinator: ObservableObject {
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }
+
+    /// Recently used Photos files copied back for viewing, editing or sharing. Kept small and
+    /// in Caches, which iOS may clear when space runs low.
+    nonisolated static var cacheFolder: URL {
+        let url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("FromPhotos", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    nonisolated static func cacheURL(assetID: String, name: String) -> URL {
+        let safe = assetID.prefix(36).replacingOccurrences(of: "/", with: "_")
+        return cacheFolder.appendingPathComponent("\(safe)__\(name)")
+    }
+
+    /// Cache limit for copies of Photos files.
+    nonisolated static let cacheLimit = 120 * 1_048_576
+
+    private static var linksFile: URL { folder.appendingPathComponent(".photos-links.json") }
+    private var links: [PhotosLink] = []
 
     init(looks: LookStore) {
         self.looks = looks
@@ -83,7 +136,7 @@ final class CaptureCoordinator: ObservableObject {
             let name = ref.name.isEmpty ? "IMG_\(ref.handle).\(ref.kind == .raw ? "CR3" : "JPG")" : ref.name
             let url = Self.folder.appendingPathComponent(name)
             try data.write(to: url, options: .atomic)
-            items.insert(CapturedItem(id: url.path, url: url, kind: ref.kind, date: Date()), at: 0)
+            items.insert(CapturedItem(url: url, kind: ref.kind, date: Self.shootingDate(of: data) ?? Date()), at: 0)
             let secs = Date().timeIntervalSince(started)
             // Timing goes to the diagnostic log only; live view stays clear.
             DebugLog.note(String(format: "%@ arrived after %.1f s (%.1f MB)", name, secs, Double(data.count) / 1_048_576))
@@ -91,7 +144,8 @@ final class CaptureCoordinator: ObservableObject {
             let plan = SavePlan.make(kind: ref.kind, mode: looks.saveMode,
                                      styleActive: !looks.selection.isNeutral, saveToPhotos: saveToPhotos)
             if plan.saveOriginalToPhotos {
-                try await PhotoSaver.savePhoto(data: data, uti: PhotoSaver.uti(forFileName: name))
+                let id = try await PhotoSaver.savePhoto(data: data, uti: PhotoSaver.uti(forFileName: name), fileName: name)
+                adopt(url: url, kind: ref.kind, assetID: id)
             }
             if plan.makeStyledCopy {
                 try await saveStyledCopy(of: data, baseName: (name as NSString).deletingPathExtension,
@@ -111,9 +165,11 @@ final class CaptureCoordinator: ObservableObject {
         else { return }
         let url = Self.folder.appendingPathComponent("\(baseName)_style.jpg")
         try out.write(to: url, options: .atomic)
-        items.insert(CapturedItem(id: url.path, url: url, kind: .jpeg, date: Date()), at: 0)
+        items.insert(CapturedItem(url: url, kind: .jpeg, date: Self.shootingDate(of: jpeg) ?? Date()), at: 0)
         if toPhotos {
-            try await PhotoSaver.savePhoto(data: out, uti: PhotoSaver.uti(forFileName: url.lastPathComponent))
+            let id = try await PhotoSaver.savePhoto(data: out, uti: PhotoSaver.uti(forFileName: url.lastPathComponent),
+                                                    fileName: url.lastPathComponent)
+            adopt(url: url, kind: .jpeg, assetID: id)
         }
     }
 
@@ -160,15 +216,18 @@ final class CaptureCoordinator: ObservableObject {
     /// "Lưu vào Ảnh" is on, to Photos. Card imports keep the original (no style applied).
     func importDownloaded(url: URL) async {
         let kind = CapturedFileKind.classify(name: url.lastPathComponent, format: nil)
-        items.insert(CapturedItem(id: url.path, url: url, kind: kind, date: Self.exifDate(url) ?? Date()), at: 0)
+        items.insert(CapturedItem(url: url, kind: kind, date: Self.exifDate(url) ?? Date()), at: 0)
         guard saveToPhotos, kind != .other else { return }
         do {
+            let id: String?
             if kind == .video {
-                try await PhotoSaver.saveVideo(at: url)
+                id = try await PhotoSaver.saveVideo(at: url)
             } else {
                 let data = try Data(contentsOf: url)
-                try await PhotoSaver.savePhoto(data: data, uti: PhotoSaver.uti(forFileName: url.lastPathComponent))
+                id = try await PhotoSaver.savePhoto(data: data, uti: PhotoSaver.uti(forFileName: url.lastPathComponent),
+                                                    fileName: url.lastPathComponent)
             }
+            adopt(url: url, kind: kind, assetID: id)
         } catch {
             lastMessage = "Không lưu được \(url.lastPathComponent) vào Ảnh: \(error.localizedDescription)"
         }
@@ -176,34 +235,174 @@ final class CaptureCoordinator: ObservableObject {
 
     // MARK: Library on the phone
 
-    /// Removes files from the app's own library (not from Photos, not from the card).
-    func deleteItems(_ ids: Set<String>) {
-        for item in items where ids.contains(item.id) {
-            try? FileManager.default.removeItem(at: item.url)
-        }
-        items.removeAll { ids.contains($0.id) }
-        lastMessage = "Đã xoá \(ids.count) tệp khỏi app."
+    /// After a file is safely in Photos: drop the app's own copy and show it from Photos.
+    /// The fresh file moves into the small cache so the newest shot still opens instantly.
+    /// Without permission to read Photos the app keeps its copy, so nothing disappears from the tab.
+    private func adopt(url: URL, kind: CapturedFileKind, assetID: String?) {
+        guard let assetID, PhotosLibrary.canRead else { return }
+        let item = CapturedItem(assetID: assetID, name: url.lastPathComponent, kind: kind,
+                                date: items.first { $0.id == url.path }?.date ?? Self.exifDate(url) ?? Date())
+        let fm = FileManager.default
+        try? fm.removeItem(at: item.url)
+        if (try? fm.moveItem(at: url, to: item.url)) == nil { try? fm.removeItem(at: url) }
+        links.append(PhotosLink(assetID: assetID, name: item.name, date: item.date))
+        saveLinks()
+        if let i = items.firstIndex(where: { $0.id == url.path }) { items[i] = item } else { items.insert(item, at: 0) }
+        Self.pruneCache()
     }
 
-    /// Copies files from the app's library into Photos. Returns how many were saved.
+    /// Makes sure the item's file exists on disk (copies it back from Photos if needed).
+    func ensureLocal(_ item: CapturedItem) async -> URL? {
+        if item.hasLocalFile { return item.url }
+        guard let id = item.assetID else { return nil }
+        guard await PhotosLibrary.export(id, kind: item.kind, to: item.url) else {
+            lastMessage = "Không đọc được \(item.name) từ Ảnh."
+            return nil
+        }
+        Self.pruneCache(keeping: item.url)
+        return item.url
+    }
+
+    /// Removes items. Files kept only in the app are deleted from the app; photos kept in
+    /// Photos are deleted from Photos (iOS asks to confirm, and they go to Recently Deleted).
+    /// Photos on the camera card are not touched.
+    func deleteItems(_ ids: Set<String>) async {
+        let chosen = items.filter { ids.contains($0.id) }
+        let inPhotos = chosen.compactMap(\.assetID)
+        var removed = Set(chosen.filter { !$0.inPhotos }.map(\.id))
+        for item in chosen where !item.inPhotos { try? FileManager.default.removeItem(at: item.url) }
+        if !inPhotos.isEmpty {
+            if await PhotosLibrary.delete(inPhotos) {
+                let gone = Set(inPhotos)
+                for item in chosen where item.inPhotos {
+                    try? FileManager.default.removeItem(at: item.url)
+                    removed.insert(item.id)
+                }
+                links.removeAll { gone.contains($0.assetID) }
+                saveLinks()
+            } else {
+                lastMessage = "Chưa xoá ảnh trong Ảnh của iPhone."
+            }
+        }
+        items.removeAll { removed.contains($0.id) }
+        if !removed.isEmpty { lastMessage = "Đã xoá \(removed.count) tệp." }
+    }
+
+    /// Moves app-only files into Photos (and then shows them from there). Returns how many were saved.
     func saveItemsToPhotos(_ chosen: [CapturedItem]) async -> Int {
         guard await PhotoSaver.ensureAccess() else { return 0 }
         var saved = 0
-        for item in chosen {
+        let todo = chosen.filter { !$0.inPhotos }
+        for item in todo {
             do {
+                let id: String?
                 if item.kind == .video {
-                    try await PhotoSaver.saveVideo(at: item.url)
+                    id = try await PhotoSaver.saveVideo(at: item.url)
                 } else {
                     let data = try Data(contentsOf: item.url)
-                    try await PhotoSaver.savePhoto(data: data, uti: PhotoSaver.uti(forFileName: item.url.lastPathComponent))
+                    id = try await PhotoSaver.savePhoto(data: data, uti: PhotoSaver.uti(forFileName: item.name), fileName: item.name)
                 }
+                adopt(url: item.url, kind: item.kind, assetID: id)
                 saved += 1
             } catch {
-                DebugLog.note("Save \(item.url.lastPathComponent) to Photos failed: \(error.localizedDescription)")
+                DebugLog.note("Save \(item.name) to Photos failed: \(error.localizedDescription)")
             }
         }
-        lastMessage = "Đã lưu \(saved)/\(chosen.count) tệp vào Ảnh."
+        lastMessage = todo.isEmpty ? "Các tệp này đã có trong Ảnh." : "Đã lưu \(saved)/\(todo.count) tệp vào Ảnh."
         return saved
+    }
+
+    /// Old versions kept a copy in the app as well as in Photos. Finds app files that already
+    /// have a matching photo in Photos (same shooting time, size and type; for a styled copy
+    /// and its original, the closer colours) and switches them to the Photos copy.
+    /// Returns how many app copies were removed and how much space that freed.
+    func removeDuplicateCopies() async -> (count: Int, bytes: Int64) {
+        guard await PhotoSaver.ensureAccess(), PhotosLibrary.canRead else { return (0, 0) }
+        var taken = Set(links.map(\.assetID))
+        var count = 0
+        var bytes: Int64 = 0
+        for item in items where !item.inPhotos && item.kind != .other && item.kind != .video {
+            guard let date = Self.exifDate(item.url) else { continue }
+            var candidates = PhotosLibrary.images(near: date, mediaType: .image).filter { !taken.contains($0.localIdentifier) }
+            let isRaw = item.kind == .raw
+            candidates = candidates.filter { a in
+                let types = PHAssetResource.assetResources(for: a).map { $0.uniformTypeIdentifier.lowercased() }
+                return isRaw ? types.contains { $0.contains("raw") || $0.contains("cr3") || $0.contains("cr2") }
+                             : types.contains { $0.contains("jpeg") || $0.contains("heic") }
+            }
+            if !isRaw, let size = Self.pixelSize(item.url) {
+                candidates = candidates.filter {
+                    ($0.pixelWidth == size.0 && $0.pixelHeight == size.1) || ($0.pixelWidth == size.1 && $0.pixelHeight == size.0)
+                }
+            }
+            guard !candidates.isEmpty else { continue }
+            var match = candidates[0]
+            if candidates.count > 1 {
+                guard let mine = PhotosLibrary.signature(of: await Thumbnail.load(item.url, maxPixel: 64)) else { continue }
+                var best = Double.infinity
+                for a in candidates {
+                    guard let theirs = PhotosLibrary.signature(of: await PhotosLibrary.image(a.localIdentifier, maxPixel: 64)) else { continue }
+                    let d = mine - theirs
+                    let dist = (d * d).sum()
+                    if dist < best { best = dist; match = a }
+                }
+                guard best < 400 else { continue }
+            }
+            let size = (try? item.url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+            taken.insert(match.localIdentifier)
+            adopt(url: item.url, kind: item.kind, assetID: match.localIdentifier)
+            count += 1
+            bytes += size
+        }
+        Self.pruneCache()
+        lastMessage = count == 0 ? "Không có bản trùng nào." : "Đã bỏ \(count) bản trùng trong app."
+        return (count, bytes)
+    }
+
+    nonisolated static func pixelSize(_ url: URL) -> (Int, Int)? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int,
+              let h = props[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        return (w, h)
+    }
+
+    /// Keeps the Photos copy cache under its limit, newest files first.
+    nonisolated static func pruneCache(keeping keep: URL? = nil) {
+        let fm = FileManager.default
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey]
+        let files = (try? fm.contentsOfDirectory(at: cacheFolder, includingPropertiesForKeys: Array(keys))) ?? []
+        let sorted = files.compactMap { url -> (URL, Date, Int)? in
+            guard let v = try? url.resourceValues(forKeys: keys) else { return nil }
+            return (url, v.contentModificationDate ?? .distantPast, v.fileSize ?? 0)
+        }.sorted { $0.1 > $1.1 }
+        var total = 0
+        for (url, _, size) in sorted {
+            total += size
+            if total > cacheLimit && url != keep { try? fm.removeItem(at: url) }
+        }
+    }
+
+    /// Space the app's own copies use (files not in Photos, plus the cache).
+    var appStorageBytes: Int64 {
+        let fm = FileManager.default
+        var total: Int64 = 0
+        for dir in [Self.folder, Self.cacheFolder] {
+            for url in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? [] {
+                total += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            }
+        }
+        return total
+    }
+
+    private func loadLinks() {
+        guard let data = try? Data(contentsOf: Self.linksFile),
+              let list = try? JSONDecoder().decode([PhotosLink].self, from: data) else { links = []; return }
+        links = list
+    }
+
+    private func saveLinks() {
+        if let data = try? JSONEncoder().encode(links) { try? data.write(to: Self.linksFile, options: .atomic) }
     }
 
     /// Shooting date from the file's EXIF (reads the header only), for grouping by day.
@@ -218,16 +417,29 @@ final class CaptureCoordinator: ObservableObject {
         return f.date(from: text)
     }
 
+    /// Rebuilds the list from the app's own files and the photos it saved to Photos.
+    /// Photos the user deleted in the Photos app drop out of the list.
     func reloadFromDisk() {
         let fm = FileManager.default
         let urls = (try? fm.contentsOfDirectory(at: Self.folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        items = urls.compactMap { url in
+        var list: [CapturedItem] = urls.compactMap { url in
             let kind = CapturedFileKind.classify(name: url.lastPathComponent, format: nil)
             guard kind != .other else { return nil }
             let date = Self.exifDate(url)
                 ?? (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            return CapturedItem(id: url.path, url: url, kind: kind, date: date)
+            return CapturedItem(url: url, kind: kind, date: date)
         }
-        .sorted { $0.date > $1.date }
+        loadLinks()
+        if PhotosLibrary.canRead {
+            let alive = PhotosLibrary.existing(links.map(\.assetID))
+            let before = links.count
+            links.removeAll { !alive.contains($0.assetID) }
+            if links.count != before { saveLinks() }
+        }
+        list += links.map {
+            CapturedItem(assetID: $0.assetID, name: $0.name,
+                         kind: CapturedFileKind.classify(name: $0.name, format: nil), date: $0.date)
+        }
+        items = list.sorted { $0.date > $1.date }
     }
 }

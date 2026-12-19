@@ -1,8 +1,11 @@
 import SwiftUI
 import ImageIO
+import UIKit
 import EOSCore
 
-/// Photos already on the phone (in the app's own library), laid out like the Card tab:
+/// Photos the app brought to the phone, laid out like the Card tab. Photos saved to the
+/// iPhone's Photos library are read from there (the app keeps no second copy); only files
+/// that are not in Photos live in the app. Laid out like the Card tab:
 /// grouped by shooting day with only the newest day open, a filter, multi-select with
 /// "whole day", and a full-screen viewer with swipe, share, save to Photos, RAW edit and delete.
 struct GalleryView: View {
@@ -28,6 +31,10 @@ struct GalleryView: View {
     @State private var viewing: CapturedItem?
     @State private var confirmDelete = false
     @State private var saving = false
+    @State private var shareURLs: [URL] = []
+    @State private var sharing = false
+    @State private var cleaning = false
+    @State private var cleanResult: String?
 
     private let columns = [GridItem(.adaptive(minimum: 96), spacing: 2)]
 
@@ -99,13 +106,41 @@ struct GalleryView: View {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
                         Toggle("Tự lưu ảnh mới vào Ảnh", isOn: $captures.saveToPhotos)
+                        Button {
+                            cleaning = true
+                            Task {
+                                let r = await captures.removeDuplicateCopies()
+                                cleaning = false
+                                cleanResult = r.count == 0
+                                    ? "Không có bản trùng. App đang dùng \(Self.mb(captures.appStorageBytes))."
+                                    : "Đã bỏ \(r.count) bản trùng, giải phóng \(Self.mb(r.bytes)). App còn dùng \(Self.mb(captures.appStorageBytes))."
+                            }
+                        } label: {
+                            Label("Dọn bản trùng với Ảnh", systemImage: "square.on.square.dashed")
+                        }
+                        .disabled(cleaning)
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
                 }
             }
             .safeAreaInset(edge: .bottom) { actionBar }
-            .onAppear(perform: seed)
+            .onAppear {
+                captures.reloadFromDisk()
+                seed()
+            }
+            .overlay {
+                if cleaning {
+                    ProgressView("Đang so với Ảnh…")
+                        .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                }
+            }
+            .alert("Dọn bản trùng", isPresented: Binding(get: { cleanResult != nil }, set: { if !$0 { cleanResult = nil } })) {
+                Button("OK") { cleanResult = nil }
+            } message: {
+                Text(cleanResult ?? "")
+            }
+            .sheet(isPresented: $sharing) { ShareSheet(items: shareURLs) }
             .onChange(of: days.first?.id) { _ in seed() }
             .fullScreenCover(item: $viewing) { item in
                 PhoneViewer(items: days.flatMap(\.items), startID: item.id)
@@ -113,6 +148,10 @@ struct GalleryView: View {
                     .environmentObject(looks)
             }
         }
+    }
+
+    static func mb(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
     private func seed() {
@@ -166,7 +205,7 @@ struct GalleryView: View {
                 viewing = item
             }
         } label: {
-            Thumbnail(url: item.url, kind: item.kind, styled: item.isStyledCopy)
+            Thumbnail(item: item)
                 .overlay(alignment: .bottomTrailing) {
                     if selecting {
                         Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
@@ -187,7 +226,14 @@ struct GalleryView: View {
             HStack(spacing: 12) {
                 Text("Đã chọn \(chosen.count)").font(.subheadline)
                 Spacer()
-                ShareLink(items: chosen.map(\.url)) { Image(systemName: "square.and.arrow.up") }
+                Button {
+                    Task {
+                        var urls: [URL] = []
+                        for item in chosen { if let u = await captures.ensureLocal(item) { urls.append(u) } }
+                        shareURLs = urls
+                        sharing = !urls.isEmpty
+                    }
+                } label: { Image(systemName: "square.and.arrow.up") }
                     .disabled(chosen.isEmpty)
                 Button {
                     saving = true
@@ -198,18 +244,21 @@ struct GalleryView: View {
                 } label: {
                     if saving { ProgressView() } else { Image(systemName: "photo.on.rectangle.angled") }
                 }
-                .disabled(chosen.isEmpty || saving)
+                .disabled(chosen.allSatisfy(\.inPhotos) || saving)
                 .accessibilityLabel("Lưu vào Ảnh")
                 Button(role: .destructive) { confirmDelete = true } label: { Image(systemName: "trash") }
                     .disabled(chosen.isEmpty)
-                    .confirmationDialog("Xoá \(chosen.count) tệp khỏi app?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                    .confirmationDialog("Xoá \(chosen.count) tệp?", isPresented: $confirmDelete, titleVisibility: .visible) {
                         Button("Xoá \(chosen.count) tệp", role: .destructive) {
-                            captures.deleteItems(selected)
+                            let ids = selected
                             selected = []
+                            Task { await captures.deleteItems(ids) }
                         }
                         Button("Huỷ", role: .cancel) {}
                     } message: {
-                        Text("Chỉ xoá trong app. Bản đã lưu vào Ảnh và ảnh trên thẻ nhớ vẫn còn.")
+                        Text(chosen.contains(where: \.inPhotos)
+                             ? "Ảnh đã lưu trong Ảnh của iPhone sẽ bị xoá khỏi Ảnh (vào mục Đã xoá gần đây). Ảnh trên thẻ nhớ vẫn còn."
+                             : "Ảnh trên thẻ nhớ vẫn còn.")
                     }
             }
             .buttonStyle(.bordered)
@@ -231,6 +280,8 @@ struct PhoneViewer: View {
     @State private var removed: Set<String> = []
     @State private var confirmDelete = false
     @State private var editing: CapturedItem?
+    @State private var shareURL: URL?
+    @State private var busy = false
 
     init(items: [CapturedItem], startID: String) {
         self.items = items
@@ -245,7 +296,7 @@ struct PhoneViewer: View {
             Color.black.ignoresSafeArea()
             TabView(selection: $current) {
                 ForEach(shown) { i in
-                    LargeImage(url: i.url, kind: i.kind).tag(i.id)
+                    LargeImage(item: i).tag(i.id)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
@@ -254,6 +305,9 @@ struct PhoneViewer: View {
         .overlay(alignment: .top) { topBar }
         .overlay(alignment: .bottom) { bottomBar }
         .statusBarHidden()
+        .sheet(isPresented: Binding(get: { shareURL != nil }, set: { if !$0 { shareURL = nil } })) {
+            if let shareURL { ShareSheet(items: [shareURL]) }
+        }
         .fullScreenCover(item: $editing) { i in
             NavigationStack {
                 RAWEditView(editor: RAWEditor(url: i.url, looks: looks))
@@ -273,7 +327,10 @@ struct PhoneViewer: View {
             Spacer()
             if let item {
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text(item.url.lastPathComponent).font(.subheadline.weight(.semibold))
+                    HStack(spacing: 4) {
+                        if item.inPhotos { Image(systemName: "photo.on.rectangle").font(.caption) }
+                        Text(item.name).font(.subheadline.weight(.semibold))
+                    }
                     Text(CardPhotoViewer.time.string(from: item.date)).font(.caption).foregroundStyle(.white.opacity(0.7))
                 }
                 .foregroundStyle(.white)
@@ -293,20 +350,39 @@ struct PhoneViewer: View {
                 }
                 Spacer()
                 Button(role: .destructive) { confirmDelete = true } label: { Image(systemName: "trash") }
-                    .confirmationDialog("Xoá \(item.url.lastPathComponent) khỏi app?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                        Button("Xoá khỏi app", role: .destructive) { delete(item) }
+                    .confirmationDialog("Xoá \(item.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                        Button(item.inPhotos ? "Xoá khỏi Ảnh của iPhone" : "Xoá khỏi app", role: .destructive) { delete(item) }
                         Button("Huỷ", role: .cancel) {}
                     } message: {
-                        Text("Bản đã lưu vào Ảnh và ảnh trên thẻ nhớ vẫn còn.")
+                        Text(item.inPhotos ? "Ảnh vào mục Đã xoá gần đây của Ảnh. Ảnh trên thẻ nhớ vẫn còn."
+                                           : "Ảnh trên thẻ nhớ vẫn còn.")
                     }
-                ShareLink(item: item.url) { Image(systemName: "square.and.arrow.up") }
                 Button {
-                    Task { _ = await captures.saveItemsToPhotos([item]) }
-                } label: { Image(systemName: "photo.on.rectangle.angled") }
-                    .accessibilityLabel("Lưu vào Ảnh")
+                    Task {
+                        busy = true
+                        shareURL = await captures.ensureLocal(item)
+                        busy = false
+                    }
+                } label: { Image(systemName: "square.and.arrow.up") }
+                    .disabled(busy)
+                if !item.inPhotos {
+                    Button {
+                        Task { _ = await captures.saveItemsToPhotos([item]) }
+                    } label: { Image(systemName: "photo.on.rectangle.angled") }
+                        .accessibilityLabel("Lưu vào Ảnh")
+                }
                 if item.kind == .raw {
-                    Button { editing = item } label: { Label("Chỉnh RAW", systemImage: "slider.horizontal.3") }
-                        .buttonStyle(.borderedProminent)
+                    Button {
+                        Task {
+                            busy = true
+                            if await captures.ensureLocal(item) != nil { editing = item }
+                            busy = false
+                        }
+                    } label: {
+                        if busy { ProgressView() } else { Label("Chỉnh RAW", systemImage: "slider.horizontal.3") }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(busy)
                 }
             }
             .buttonStyle(.bordered)
@@ -319,25 +395,29 @@ struct PhoneViewer: View {
     private func delete(_ item: CapturedItem) {
         let list = shown
         let i = list.firstIndex(where: { $0.id == item.id }) ?? 0
-        captures.deleteItems([item.id])
-        removed.insert(item.id)
-        let rest = shown
-        if rest.isEmpty { dismiss(); return }
-        current = rest[min(i, rest.count - 1)].id
+        Task {
+            await captures.deleteItems([item.id])
+            // Photos may still hold it if the user cancelled iOS's confirmation.
+            guard !captures.items.contains(where: { $0.id == item.id }) else { return }
+            removed.insert(item.id)
+            let rest = shown
+            if rest.isEmpty { dismiss(); return }
+            current = rest[min(i, rest.count - 1)].id
+        }
     }
 }
 
 /// A photo decoded at screen size (RAW shows its embedded preview), off the main thread.
+/// Photos kept in the iPhone's library are read from Photos.
 private struct LargeImage: View {
-    let url: URL
-    let kind: CapturedFileKind
+    let item: CapturedItem
     @State private var image: UIImage?
 
     var body: some View {
         ZStack {
             if let image {
                 Image(uiImage: image).resizable().scaledToFit()
-            } else if kind == .video {
+            } else if item.kind == .video && !item.inPhotos {
                 Label("Video: mở bằng nút chia sẻ", systemImage: "video")
                     .font(.footnote).foregroundStyle(.white)
             } else {
@@ -345,17 +425,20 @@ private struct LargeImage: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: url) {
-            guard kind != .video else { return }
-            image = await Thumbnail.load(url, maxPixel: 2400)
+        .overlay {
+            if item.kind == .video && image != nil {
+                Image(systemName: "play.circle.fill").font(.system(size: 56)).foregroundStyle(.white.opacity(0.85))
+                    .allowsHitTesting(false)
+            }
+        }
+        .task(id: item.id) {
+            image = await Thumbnail.image(for: item, maxPixel: 2400)
         }
     }
 }
 
 struct Thumbnail: View {
-    let url: URL
-    let kind: CapturedFileKind
-    var styled = false
+    let item: CapturedItem
     @State private var image: UIImage?
 
     var body: some View {
@@ -363,7 +446,7 @@ struct Thumbnail: View {
             Rectangle().fill(Color.white.opacity(0.06))
             if let image {
                 Image(uiImage: image).resizable().scaledToFill()
-            } else if kind == .video {
+            } else if item.kind == .video {
                 Image(systemName: "film").font(.title2).foregroundStyle(.secondary)
             }
         }
@@ -371,13 +454,20 @@ struct Thumbnail: View {
         .frame(height: 96)
         .clipped()
         .overlay(alignment: .bottomLeading) {
-            let tag = kind == .raw ? "RAW" : kind == .video ? "VIDEO" : styled ? "STYLE" : ""
+            let tag = item.kind == .raw ? "RAW" : item.kind == .video ? "VIDEO" : item.isStyledCopy ? "STYLE" : ""
             if !tag.isEmpty {
                 Text(tag).font(.system(size: 9, weight: .bold)).padding(2)
                     .background(Color.black.opacity(0.6)).padding(3)
             }
         }
-        .task(id: url) { image = await Self.load(url, maxPixel: 300) }
+        .task(id: item.id) { image = await Self.image(for: item, maxPixel: 300) }
+    }
+
+    /// From the file when the app has it, otherwise from Photos.
+    static func image(for item: CapturedItem, maxPixel: Int) async -> UIImage? {
+        if item.kind != .video, item.hasLocalFile, let img = await load(item.url, maxPixel: maxPixel) { return img }
+        if let id = item.assetID { return await PhotosLibrary.image(id, maxPixel: maxPixel) }
+        return nil
     }
 
     static func load(_ url: URL, maxPixel: Int) async -> UIImage? {
@@ -394,4 +484,13 @@ struct Thumbnail: View {
     }
 
     static func loadThumb(_ url: URL) async -> UIImage? { await load(url, maxPixel: 300) }
+}
+
+/// System share sheet for files copied back from Photos.
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [URL]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }

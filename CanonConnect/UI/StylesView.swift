@@ -354,7 +354,7 @@ struct StylesView: View {
     }
 
     private var latestPhotoURL: URL? {
-        captures.items.first { $0.kind == .jpeg && !$0.isStyledCopy }?.url
+        captures.items.first { $0.kind == .jpeg && !$0.isStyledCopy && $0.hasLocalFile }?.url
     }
 
     private func familyChip(_ name: String) -> some View {

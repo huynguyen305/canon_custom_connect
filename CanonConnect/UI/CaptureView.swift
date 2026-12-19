@@ -1162,8 +1162,8 @@ private struct LastCaptureButton: View {
             .clipShape(RoundedRectangle(cornerRadius: 6))
             .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(white: 0.45), lineWidth: 2))
         }
-        .task(id: latest?.url) {
-            if let url = latest?.url { image = await Thumbnail.loadThumb(url) } else { image = nil }
+        .task(id: latest?.id) {
+            if let latest { image = await Thumbnail.image(for: latest, maxPixel: 300) } else { image = nil }
         }
         .accessibilityLabel("Ảnh vừa chụp")
     }
