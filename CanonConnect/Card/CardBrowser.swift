@@ -144,7 +144,7 @@ final class CardBrowser: ObservableObject {
         listTask = Task { [weak self] in
             var found: [Entry] = []
             var lastPublish = Date.distantPast
-            func publish(_ force: Bool = false) {
+            @MainActor func publish(_ force: Bool = false) {
                 guard let self, force || Date().timeIntervalSince(lastPublish) > 0.6 else { return }
                 lastPublish = Date()
                 self.entries = found.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
