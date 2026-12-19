@@ -64,6 +64,8 @@ final class CardBrowser: ObservableObject {
 
     private weak var camera: ICCameraDevice?
     private var transport: PTPTransport?
+    /// USB: the session's PTP link, used for thumbnails ImageCaptureCore does not give (videos).
+    private var usbPTP: PTPTransport?
     private var importTask: Task<Void, Never>?
     private var listTask: Task<Void, Never>?
     private var thumbTask: Task<Void, Never>?
@@ -88,9 +90,10 @@ final class CardBrowser: ObservableObject {
 
     // MARK: Attach
 
-    func attach(_ camera: ICCameraDevice) {
+    func attach(_ camera: ICCameraDevice, ptp: PTPTransport? = nil) {
         detach()
         self.camera = camera
+        usbPTP = ptp
         refresh()
     }
 
@@ -111,6 +114,7 @@ final class CardBrowser: ObservableObject {
         thumbQueue = []
         camera = nil
         transport = nil
+        usbPTP = nil
         entries = []
         thumbnails = [:]
         previews = [:]
@@ -130,6 +134,8 @@ final class CardBrowser: ObservableObject {
                           size: f.fileSize, date: f.creationDate)
                 }
                 .sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
+            let videos = entries.filter { $0.kind == .video }.count
+            DebugLog.note("Card over USB: \(entries.count) files, \(videos) videos")
         } else if transport != nil {
             listOverWiFi()
         }
@@ -194,9 +200,17 @@ final class CardBrowser: ObservableObject {
         guard thumbnails[entry.id] == nil else { return }
         switch entry.source {
         case .usb(let file):
-            file.requestThumbnailData(options: nil) { [weak self] data, _ in
-                guard let data, let image = UIImage(data: data) else { return }
-                Task { @MainActor in self?.thumbnails[entry.id] = image }
+            file.requestThumbnailData(options: nil) { [weak self] data, error in
+                Task { @MainActor in
+                    if let data, let image = UIImage(data: data) {
+                        self?.thumbnails[entry.id] = image
+                    } else {
+                        // ImageCaptureCore gives no thumbnail for the RP's MP4 files: ask the camera
+                        // for the one it keeps (PTP GetThumb), as over Wi-Fi.
+                        if let error { DebugLog.note("Thumb \(entry.name) via ImageCaptureCore failed: \(error.localizedDescription)") }
+                        await self?.usbPTPThumb(entry, handle: file.ptpObjectHandle)
+                    }
+                }
             }
         case .wifi:
             if let cached = ThumbCache.read(entry) {
@@ -222,6 +236,18 @@ final class CardBrowser: ObservableObject {
                 }
             }
             self?.thumbTask = nil
+        }
+    }
+
+    private func usbPTPThumb(_ entry: Entry, handle: UInt32) async {
+        guard thumbnails[entry.id] == nil else { return }
+        if let cached = ThumbCache.read(entry) { thumbnails[entry.id] = cached; return }
+        guard let ptp = usbPTP, handle != 0 else { return }
+        if let data = try? await ptp.run(PTPOp.getThumb, [handle]), let image = UIImage(data: data) {
+            thumbnails[entry.id] = image
+            ThumbCache.write(entry, data: data)
+        } else {
+            DebugLog.note("Thumb \(entry.name) via PTP failed")
         }
     }
 

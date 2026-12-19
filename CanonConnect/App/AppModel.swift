@@ -294,8 +294,9 @@ final class AppModel: ObservableObject {
     private func cameraReady(_ cam: ICCameraDevice) async {
         stopReconnecting()
         if isWiFi { disconnect(message: "Chuyển sang cáp USB-C") }
-        card.attach(cam)
-        await begin(with: USBPTPTransport(camera: cam))
+        let t = USBPTPTransport(camera: cam)
+        card.attach(cam, ptp: t)
+        await begin(with: t)
     }
 
     private func begin(with transport: PTPTransport) async {
@@ -456,7 +457,9 @@ final class AppModel: ObservableObject {
         let ok = await s.focus(at: point)
         guard focusMark?.id == mark.id else { return }
         focusMark?.state = ok ? .focused : .failed
-        try? await Task.sleep(nanoseconds: 2_500_000_000)
+        // When the camera draws its own AF frame, that is the one to look at: clear the tap box sooner.
+        let hold: UInt64 = s.afFrames.isEmpty ? 2_500_000_000 : 700_000_000
+        try? await Task.sleep(nanoseconds: hold)
         if focusMark?.id == mark.id { focusMark = nil }
     }
 

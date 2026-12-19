@@ -79,6 +79,16 @@ public enum DayGrouping {
 /// coordinates. The 0...8191 range on both axes is what the first version used and what
 /// worked on Huy's EOS RP; it is still logged on device in case it needs correcting.
 public enum TouchAF {
+    /// A tap at (x, y), 0...1 on the live view picture, in sensor pixels for TouchAfPosition
+    /// (0x915B), sent as [3, x, y] like open-eos-control and Groundglass do.
+    /// `sensor` comes from live view block 0x0e; the RP default is used until it arrives.
+    public static func sensorPoint(normalizedX x: Double, y: Double,
+                                   sensor: (width: UInt32, height: UInt32) = (6240, 4160)) -> (UInt32, UInt32) {
+        let cx = max(0, min(1, x)) * Double(sensor.width)
+        let cy = max(0, min(1, y)) * Double(sensor.height)
+        return (UInt32(min(cx.rounded(), Double(sensor.width - 1))), UInt32(min(cy.rounded(), Double(sensor.height - 1))))
+    }
+
     public static func cameraPoint(normalizedX x: Double, y: Double,
                                    width: Double = 8192, height: Double = 8192) -> (UInt32, UInt32) {
         let cx = max(0, min(1, x)) * (width - 1)

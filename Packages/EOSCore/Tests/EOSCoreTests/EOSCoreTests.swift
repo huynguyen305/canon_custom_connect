@@ -346,3 +346,33 @@ final class CardOverPTPTests: XCTestCase {
         XCTAssertNil(EmbeddedJPEG.largest(in: Data(Array(big.prefix(big.count - 2)))))
     }
 }
+
+final class FocusTests: XCTestCase {
+    private func block(_ type: UInt32, _ words: [UInt32]) -> Data {
+        var w = ByteWriter()
+        w.u32(UInt32(8 + words.count * 4)); w.u32(type)
+        words.forEach { w.u32($0) }
+        return w.data
+    }
+
+    func testAFFramesAndSensorFromRPLog() {
+        // As the EOS RP sent them over USB on 2026-12-19.
+        var payload = block(0x0E, [0x1860, 0x1034])
+        payload.append(block(0x08, [1, 0x12, 1, 0x11A2, 0x04DC, 0x138, 0x137]))
+        payload.append(block(0x07, [2]))
+        let sensor = LiveViewFrame.sensorSize(payload)
+        XCTAssertEqual(sensor?.width, 6240)
+        XCTAssertEqual(sensor?.height, 4148)
+        let frames = LiveViewFrame.afFrames(payload)
+        XCTAssertEqual(frames, [CameraAFFrame(status: 18, x: 4514, y: 1244, width: 312, height: 311)])
+        XCTAssertEqual(frames?.first?.isFocused, true)
+        XCTAssertEqual(LiveViewFrame.afActive(payload), true)
+        XCTAssertNil(LiveViewFrame.afFrames(block(0x0E, [1, 1])))
+    }
+
+    func testTouchPointInSensorPixels() {
+        let (x, y) = TouchAF.sensorPoint(normalizedX: 0.5, y: 1.0, sensor: (6240, 4148))
+        XCTAssertEqual(x, 3120)
+        XCTAssertEqual(y, 4147)
+    }
+}

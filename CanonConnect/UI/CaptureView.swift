@@ -348,6 +348,9 @@ struct LiveViewPane: View {
                             .padding(.leading, 14).padding(.top, 8)
                     }
                 }
+                if let session = model.session {
+                    CameraAFOverlay(session: session, mirrored: model.mirrorLiveView)
+                }
                 if let mark = model.focusMark {
                     FocusBox(state: mark.state)
                         .position(x: mark.point.x * rect.width, y: mark.point.y * rect.height)
@@ -473,10 +476,17 @@ struct CanonInfoOverlay: View {
             HStack(spacing: 8) {
                 badge(modeLabel)
                 if let af = session.values[.focusMode] {
-                    Text(CanonValues.label(prop: .focusMode, value: af))
+                    icon(af == 1 ? "arrow.triangle.2.circlepath" : "scope",
+                         af == 1 ? "SERVO" : CanonValues.label(prop: .focusMode, value: af).uppercased())
+                }
+                if let m = session.values[.afMethod] {
+                    icon(Self.afMethodSymbol(m), Self.afMethodShort(m))
+                }
+                if let d = session.values[.driveMode] {
+                    icon(Self.driveSymbol(d), Self.driveShort(d))
                 }
                 if let m = session.values[.meteringMode] {
-                    Text(CanonValues.label(prop: .meteringMode, value: m))
+                    Image(systemName: Self.meteringSymbol(m))
                 }
                 Spacer()
                 Image(systemName: session.destination == .card ? "sdcard" : "iphone")
@@ -512,6 +522,64 @@ struct CanonInfoOverlay: View {
             return CanonValues.label(prop: .autoExposureMode, value: v)
         }
         return "—"
+    }
+
+    /// Symbol plus a short label, like the icons on the camera's own live view screen.
+    private func icon(_ symbol: String, _ text: String) -> some View {
+        HStack(spacing: 2) {
+            Image(systemName: symbol)
+            if !text.isEmpty { Text(text).lineLimit(1) }
+        }
+    }
+
+    static func afMethodSymbol(_ v: UInt32) -> String {
+        switch v {
+        case 2: return "person.crop.square"
+        case 1: return "square"
+        case 10: return "smallcircle.filled.circle"
+        case 4, 7, 8, 11, 12, 13, 14: return "square.dashed"
+        case 5, 6: return "plus.square"
+        default: return "viewfinder"
+        }
+    }
+
+    static func afMethodShort(_ v: UInt32) -> String {
+        switch v {
+        case 2: return "MẶT"
+        case 1: return "1 ĐIỂM"
+        case 10: return "SPOT"
+        case 4: return "VÙNG"
+        case 5, 6: return "MỞ RỘNG"
+        default: return ""
+        }
+    }
+
+    static func driveSymbol(_ v: UInt32) -> String {
+        switch v {
+        case 0x01, 0x04, 0x05, 0x12, 0x14: return "square.stack.3d.up"
+        case 0x07, 0x10, 0x11: return "timer"
+        case 0x06, 0x13: return "speaker.slash"
+        default: return "square"
+        }
+    }
+
+    static func driveShort(_ v: UInt32) -> String {
+        switch v {
+        case 0x04, 0x12: return "H"
+        case 0x05: return "L"
+        case 0x10: return "10s"
+        case 0x11: return "2s"
+        default: return ""
+        }
+    }
+
+    static func meteringSymbol(_ v: UInt32) -> String {
+        switch v {
+        case 1: return "camera.metering.spot"
+        case 4: return "camera.metering.partial"
+        case 5: return "camera.metering.center.weighted"
+        default: return "camera.metering.matrix"
+        }
     }
 
     private func badge(_ text: String) -> some View {
@@ -617,6 +685,32 @@ struct ExposureScale: View {
 
 /// The AF frame shown where the user tapped: white while focusing, green when the camera
 /// accepted the focus, orange when it did not.
+/// The camera's own AF frames as it reports them with each live view picture: white while
+/// waiting, green while focus is held. This is where the camera really focuses (face tracking,
+/// Servo, zones), so it replaces guessing from where the finger landed.
+struct CameraAFOverlay: View {
+    @ObservedObject var session: CanonEOSSession
+    let mirrored: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            if session.zoom == 1 {
+                ForEach(Array(session.afFrames.enumerated()), id: \.offset) { _, f in
+                    let x = mirrored ? 1 - f.rect.maxX : f.rect.minX
+                    let w = max(f.rect.width * geo.size.width, 14)
+                    let h = max(f.rect.height * geo.size.height, 14)
+                    Rectangle()
+                        .stroke(f.focused ? Color.green : Color.white.opacity(0.85), lineWidth: f.focused ? 2 : 1.5)
+                        .frame(width: w, height: h)
+                        .position(x: x * geo.size.width + w / 2, y: f.rect.minY * geo.size.height + h / 2)
+                        .shadow(color: .black.opacity(0.6), radius: 1)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 struct FocusBox: View {
     let state: FocusMark.State
     @State private var pulse = false

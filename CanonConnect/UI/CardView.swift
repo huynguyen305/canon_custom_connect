@@ -132,6 +132,8 @@ struct CardView: View {
                 Rectangle().fill(Color.white.opacity(0.06))
                 if let thumb = card.thumbnails[entry.id] {
                     Image(uiImage: thumb).resizable().scaledToFill()
+                } else if entry.kind == .video {
+                    Image(systemName: "film").font(.title2).foregroundStyle(.secondary)
                 }
             }
             .frame(minWidth: 0, maxWidth: .infinity)

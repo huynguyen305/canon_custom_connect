@@ -8,6 +8,12 @@ import EOSCore
 ///
 /// Sequence follows what libgphoto2 does for EOS bodies: SetRemoteMode(1), SetEventMode(1),
 /// then poll GetEvent. Values and offsets are from libgphoto2 and are not yet verified on an RP.
+/// A camera AF frame mapped onto the live view picture (0...1).
+struct AFFrameOnScreen: Equatable {
+    var rect: CGRect
+    var focused: Bool
+}
+
 @MainActor
 final class CanonEOSSession: ObservableObject {
     let transport: PTPTransport
@@ -23,6 +29,11 @@ final class CanonEOSSession: ObservableObject {
     /// True when the battery value is one of Canon's coarse steps, so the UI shows bars only.
     /// The camera's own electronic level, when its live view data carries one (record 0x10).
     @Published private(set) var cameraLevel: CameraLevel?
+    /// The camera's own AF frames, 0...1 on the live view picture (block 0x08). Empty when it
+    /// sent none with the latest picture. Whole-AF-area frames are left out.
+    @Published private(set) var afFrames: [AFFrameOnScreen] = []
+    /// Sensor size from live view block 0x0e; touch AF coordinates are in these pixels.
+    private(set) var sensorSize: (width: UInt32, height: UInt32) = (6240, 4160)
     @Published private(set) var batteryIsCoarse = false
     /// Where live view is shown: phone, camera screen, or both.
     @Published private(set) var liveOutput: CanonEVFOutput = .host
@@ -47,6 +58,24 @@ final class CanonEOSSession: ObservableObject {
     /// Over Wi-Fi, poll camera events less often while live view runs so the single command
     /// channel serves more frames. Events still arrive, about once a second.
     var preferFrameRate = true
+    /// Over Wi-Fi the RP gave no frames with live view sent to both screens.
+    private var wifiBothFailed = false
+    private var wifiOutput: CanonEVFOutput { liveOutput == .both && !wifiBothFailed ? .both : .host }
+    /// Groundglass sends three parameters over PTP/IP; USB keeps the one that works there.
+    private var viewFinderParams: [UInt32] { transport.kind == .wifi ? [0x0020_0000, 0, 0] : [0x0020_0000] }
+
+    /// Sets a property, trying again while the camera answers busy (0x2019).
+    func setRetrying(_ prop: CanonProp, _ value: UInt32) async {
+        for attempt in 0..<6 {
+            guard let r = try? await transport.execute(
+                PTPOperation(CanonOp.setDevicePropValueEx), sending: CanonPayload.setProperty(prop.rawValue, value: value))
+            else { return }
+            if r.response.isOK { values[prop] = value; return }
+            DebugLog.note("Set \(prop) = \(value) -> \(DebugLog.hex(r.response.code)) (try \(attempt + 1))")
+            guard r.response.code == 0x2019 else { return }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
+    }
     private var lastChunkLog: [UInt32: (Date, Data)] = [:]
     private var frameTimes: [CFTimeInterval] = []
 
@@ -199,32 +228,83 @@ final class CanonEOSSession: ObservableObject {
         }
     }
 
-    /// Half press with AF. Returns true when the camera accepted the half press.
-    /// Canon answers a failed AF with a non-OK response code on some bodies; this is logged
-    /// so the exact codes can be confirmed on the RP.
+    /// Focuses and reports whether the camera holds focus, from its own AF frames (live view
+    /// block 0x08, status 17 or 18) rather than the command's answer, which is always OK.
+    /// Uses DoAf / AfCancel (0x9154 / 0x9160) like back-button focus; falls back to a half press
+    /// when the camera refuses DoAf.
     @discardableResult
     func autofocus() async -> Bool {
-        do {
-            let (resp, _) = try await transport.execute(
-                PTPOperation(CanonOp.remoteReleaseOn, [CanonRelease.halfPress, CanonRelease.withAF]), sending: nil)
-            DebugLog.note("AF half press -> \(DebugLog.hex(resp.code))")
-            // Give the lens time to settle before releasing the half press.
-            try? await Task.sleep(nanoseconds: 350_000_000)
-            _ = try? await transport.run(CanonOp.remoteReleaseOff, [CanonRelease.halfPress])
-            return resp.isOK
-        } catch {
-            lastError = error.localizedDescription
-            return false
+        let started = Date()
+        afResult = nil
+        var usedDoAf = false
+        if let r = try? await transport.execute(PTPOperation(CanonOp.doAf), sending: nil) {
+            DebugLog.note("DoAf -> \(DebugLog.hex(r.response.code))")
+            usedDoAf = r.response.isOK
         }
+        if !usedDoAf {
+            do {
+                let (resp, _) = try await transport.execute(
+                    PTPOperation(CanonOp.remoteReleaseOn, [CanonRelease.halfPress, CanonRelease.withAF]), sending: nil)
+                DebugLog.note("AF half press -> \(DebugLog.hex(resp.code))")
+                guard resp.isOK else { return false }
+            } catch {
+                lastError = error.localizedDescription
+                return false
+            }
+        }
+        // Wait for the camera to say: focus held (green) or AF stopped without it. Live view must be
+        // running for this; without frames, fall back to a fixed wait as before.
+        var focused = false
+        let deadline = Date().addingTimeInterval(isLiveViewOn ? 2.5 : 0.4)
+        while Date() < deadline {
+            try? await Task.sleep(nanoseconds: 60_000_000)
+            if let r = afResult { focused = r; break }
+        }
+        if usedDoAf {
+            _ = try? await transport.run(CanonOp.afCancel)
+        } else {
+            _ = try? await transport.run(CanonOp.remoteReleaseOff, [CanonRelease.halfPress])
+        }
+        if !isLiveViewOn { focused = true } // nothing to judge by; the command was accepted
+        DebugLog.note("AF \(focused ? "focused" : "not focused") in \(String(format: "%.2f", Date().timeIntervalSince(started))) s")
+        return focused
     }
 
     /// Moves the AF point to a tapped spot (0...1 in both axes, origin top-left), then focuses.
+    /// Coordinates go in sensor pixels as [3, x, y]; older bodies that refuse that get [x, y].
     func focus(at point: CGPoint) async -> Bool {
-        let (x, y) = TouchAF.cameraPoint(normalizedX: Double(point.x), y: Double(point.y))
-        if let result = try? await transport.execute(PTPOperation(CanonOp.touchAfPosition, [x, y]), sending: nil) {
-            DebugLog.note("TouchAF \(x),\(y) -> \(DebugLog.hex(result.response.code))")
+        let (x, y) = TouchAF.sensorPoint(normalizedX: Double(point.x), y: Double(point.y), sensor: sensorSize)
+        var moved = false
+        for params in [[3, x, y], [x, y]] {
+            guard let r = try? await transport.execute(PTPOperation(CanonOp.touchAfPosition, params), sending: nil) else { break }
+            DebugLog.note("TouchAF \(params.map { String($0) }.joined(separator: ",")) -> \(DebugLog.hex(r.response.code))")
+            if r.response.isOK { moved = true; break }
         }
+        if !moved { DebugLog.note("TouchAF refused; focusing at the current AF point") }
         return await autofocus()
+    }
+
+    /// Set by the live view loop while `autofocus()` waits: true once a frame holds focus,
+    /// false when the camera stopped AF without it.
+    private var afResult: Bool?
+    private var afWasActive = false
+
+    private func takeAF(from data: Data) {
+        if let size = LiveViewFrame.sensorSize(data) { sensorSize = size }
+        if let frames = LiveViewFrame.afFrames(data) {
+            let w = Double(sensorSize.width), h = Double(sensorSize.height)
+            let onScreen = frames.filter { !$0.isWholeArea }.map {
+                AFFrameOnScreen(rect: CGRect(x: Double($0.x) / w, y: Double($0.y) / h,
+                                             width: Double($0.width) / w, height: Double($0.height) / h),
+                                focused: $0.isFocused)
+            }
+            if onScreen != afFrames { afFrames = onScreen }
+            if frames.contains(where: { $0.isFocused }) { afResult = true }
+        }
+        if let active = LiveViewFrame.afActive(data) {
+            if afWasActive, !active, afResult == nil { afResult = false }
+            afWasActive = active
+        }
     }
 
     // MARK: Live view
@@ -248,15 +328,19 @@ final class CanonEOSSession: ObservableObject {
         // Wait for start() (up to 20 s): commands sent before remote mode is set are refused.
         for _ in 0..<200 where !isReady { try? await Task.sleep(nanoseconds: 100_000_000) }
         guard !isLiveViewOn else { return }
-        if let r = try? await transport.execute(PTPOperation(CanonOp.initiateViewfinder), sending: nil),
-           !r.response.isOK {
-            DebugLog.note("InitiateViewfinder -> \(DebugLog.hex(r.response.code))")
+        if transport.kind == .wifi {
+            // As EOS Utility and Groundglass do over Wi-Fi: no InitiateViewfinder (the RP answers
+            // 0x2003), EVF mode 1 always (it was refused as busy once and live view never came),
+            // then output. The RP over Wi-Fi gave no frames with output 3 (both) in the 2026-12-19 log.
+            await setRetrying(.evfMode, 1)
+            await setRetrying(.evfOutputDevice, wifiOutput.rawValue)
+        } else {
+            if let r = try? await transport.execute(PTPOperation(CanonOp.initiateViewfinder), sending: nil),
+               !r.response.isOK {
+                DebugLog.note("InitiateViewfinder -> \(DebugLog.hex(r.response.code))")
+            }
+            await set(.evfOutputDevice, liveOutput.rawValue)
         }
-        if transport.kind == .wifi, values[.evfMode] != 1 {
-            // EOS Utility turns the EVF mode on before choosing where live view goes.
-            await set(.evfMode, 1)
-        }
-        await set(.evfOutputDevice, liveOutput.rawValue)
         // Ask for the electronic level so live view data carries record 0x10. Best effort:
         // some bodies send it anyway, some refuse the request.
         if let r = try? await transport.execute(PTPOperation(CanonOp.setRequestRollingPitchingLevel, [1]), sending: nil) {
@@ -271,7 +355,7 @@ final class CanonEOSSession: ObservableObject {
                 guard let self else { return }
                 do {
                     let (resp, data) = try await self.transport.execute(
-                        PTPOperation(CanonOp.getViewFinderData, [0x0020_0000]), sending: nil)
+                        PTPOperation(CanonOp.getViewFinderData, viewFinderParams), sending: nil)
                     if !resp.isOK, resp.code != loggedCode {
                         loggedCode = resp.code
                         DebugLog.note("Live view frame refused: \(DebugLog.hex(resp.code))")
@@ -280,6 +364,7 @@ final class CanonEOSSession: ObservableObject {
                         self.logExtraChunks(data)
                         let level = LiveViewFrame.level(data)
                         if level != self.cameraLevel { self.cameraLevel = level }
+                        self.takeAF(from: data)
                     }
                     let maxPixel = self.transport.kind == .wifi && self.preferFrameRate ? 1024 : 0
                     let jpeg = resp.isOK ? LiveViewFrame.extractJPEG(data) : nil
@@ -304,9 +389,20 @@ final class CanonEOSSession: ObservableObject {
                 // Wi-Fi the RP sometimes drops the output setting right after connecting.
                 if misses == 30, rearmed < 3 {
                     rearmed += 1
-                    DebugLog.note("Live view: no frame, re-sending output \(self.liveOutput) (try \(rearmed))")
-                    _ = try? await self.transport.run(CanonOp.initiateViewfinder)
-                    await self.set(.evfOutputDevice, self.liveOutput.rawValue)
+                    if self.transport.kind == .wifi {
+                        if self.liveOutput == .both, !self.wifiBothFailed {
+                            // Over Wi-Fi the RP may only stream to the phone: stop asking for both.
+                            self.wifiBothFailed = true
+                            self.lastError = "Qua Wi-Fi máy ảnh chỉ gửi live view về điện thoại, màn hình máy ảnh sẽ tắt."
+                        }
+                        DebugLog.note("Live view: no frame, re-sending EVF mode and output \(self.wifiOutput) (try \(rearmed))")
+                        await self.setRetrying(.evfMode, 1)
+                        await self.setRetrying(.evfOutputDevice, self.wifiOutput.rawValue)
+                    } else {
+                        DebugLog.note("Live view: no frame, re-sending output \(self.liveOutput) (try \(rearmed))")
+                        _ = try? await self.transport.run(CanonOp.initiateViewfinder)
+                        await self.set(.evfOutputDevice, self.liveOutput.rawValue)
+                    }
                 }
                 if misses > 100 {
                     self.lastError = "Live view không có hình. Thử tắt rồi bật lại."
@@ -368,9 +464,13 @@ final class CanonEOSSession: ObservableObject {
     /// Live view magnification for manual focus checks: 1x, 5x, 10x.
     func cycleZoom() async {
         let next: UInt32 = zoom == 1 ? 5 : (zoom == 5 ? 10 : 1)
-        if let r = try? await transport.execute(PTPOperation(CanonOp.zoom, [next]), sending: nil) {
+        // The RP answered busy (0x2019) while AF was still running in the 2026-12-19 log.
+        for attempt in 0..<5 {
+            guard let r = try? await transport.execute(PTPOperation(CanonOp.zoom, [next]), sending: nil) else { return }
             DebugLog.note("Zoom \(next) -> \(DebugLog.hex(r.response.code))")
-            if r.response.isOK { zoom = next }
+            if r.response.isOK { zoom = next; return }
+            guard r.response.code == 0x2019, attempt < 4 else { return }
+            try? await Task.sleep(nanoseconds: 250_000_000)
         }
     }
 
@@ -382,9 +482,10 @@ final class CanonEOSSession: ObservableObject {
         zoom = 1
         frameTimes.removeAll()
         cameraLevel = nil
+        afFrames = []
         _ = try? await transport.execute(PTPOperation(CanonOp.setRequestRollingPitchingLevel, [0]), sending: nil)
         await set(.evfOutputDevice, CanonEVFOutput.camera.rawValue)
-        _ = try? await transport.run(CanonOp.terminateViewfinder)
+        if transport.kind != .wifi { _ = try? await transport.run(CanonOp.terminateViewfinder) }
     }
 
     /// Decodes a live view JPEG. With `maxPixel` > 0 the image is decoded at a reduced size,

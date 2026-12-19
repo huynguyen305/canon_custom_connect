@@ -238,6 +238,50 @@ public enum LiveViewFrame {
 }
 
 /// Tilt reported by the camera itself, in degrees: roll left/right, pitch up/down.
+/// One of the camera's own AF frames from live view block 0x08, in sensor pixels.
+/// Status as seen on the EOS RP and R6 Mark III: 48 waiting, 17 or 18 focus held,
+/// 32 or 34 the whole AF area (not drawn).
+public struct CameraAFFrame: Equatable {
+    public var status: UInt32
+    public var x: UInt32, y: UInt32, width: UInt32, height: UInt32
+    public init(status: UInt32, x: UInt32, y: UInt32, width: UInt32, height: UInt32) {
+        self.status = status; self.x = x; self.y = y; self.width = width; self.height = height
+    }
+    public var isFocused: Bool { status == 17 || status == 18 }
+    public var isWholeArea: Bool { status == 32 || status == 34 }
+}
+
+extension LiveViewFrame {
+    /// Sensor size in pixels from block 0x0e (EOS RP: 6240 x 4148).
+    public static func sensorSize(_ payload: Data) -> (width: UInt32, height: UInt32)? {
+        guard let body = chunks(payload).first(where: { $0.type == 0x0E })?.data else { return nil }
+        let r = ByteReader(body)
+        guard let w = r.u32(at: 0), let h = r.u32(at: 4), w > 0, h > 0 else { return nil }
+        return (w, h)
+    }
+
+    /// AF frames from block 0x08: a count, then status, one unknown word, x, y, width, height each.
+    /// nil when the block is absent (the camera did not send AF frames with this picture).
+    public static func afFrames(_ payload: Data) -> [CameraAFFrame]? {
+        guard let body = chunks(payload).first(where: { $0.type == 0x08 })?.data else { return nil }
+        let r = ByteReader(body)
+        guard let count = r.u32(at: 0), count < 1000 else { return [] }
+        return (0..<Int(count)).compactMap { i in
+            let o = 4 + i * 24
+            guard let s = r.u32(at: o), let x = r.u32(at: o + 8), let y = r.u32(at: o + 12),
+                  let w = r.u32(at: o + 16), let h = r.u32(at: o + 20) else { return nil }
+            return CameraAFFrame(status: s, x: x, y: y, width: w, height: h)
+        }
+    }
+
+    /// Live view AF activity from block 0x07 on the EOS RP: 2 while AF runs, 1 when it stopped.
+    public static func afActive(_ payload: Data) -> Bool? {
+        guard let body = chunks(payload).first(where: { $0.type == 0x07 })?.data,
+              let v = ByteReader(body).u32(at: 0) else { return nil }
+        return v == 2
+    }
+}
+
 public struct CameraLevel: Equatable {
     public var roll: Double
     public var pitch: Double
