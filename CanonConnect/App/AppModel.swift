@@ -12,6 +12,27 @@ enum TapAction: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+/// Size of JPEGs saved to the phone, for new shots and for photos saved from the card,
+/// over cable or Wi-Fi. RAW files keep their full size.
+enum SaveSize: Int, CaseIterable, Identifiable {
+    case full = 0, mp5 = 5, mp3 = 3, mp1 = 1
+    static let storageKey = "saveSize"
+    var id: Int { rawValue }
+    var label: String { self == .full ? tr("Nguyên bản") : "\(rawValue)MP" }
+    /// Long edge for the RP's 3:2 frame: 2739 x 1826 is 5.0 MP, 2121 x 1414 is 3.0 MP, 1225 x 816 is 1.0 MP.
+    var longEdge: Int? {
+        switch self {
+        case .full: return nil
+        case .mp5: return 2739
+        case .mp3: return 2121
+        case .mp1: return 1225
+        }
+    }
+    static var current: SaveSize {
+        SaveSize(rawValue: UserDefaults.standard.integer(forKey: storageKey)) ?? .full
+    }
+}
+
 enum AppTab: Hashable {
     case capture, gallery, card, styles, connect
 }
@@ -68,7 +89,7 @@ final class AppModel: ObservableObject {
     @Published var tapAction: TapAction = .focus
     @Published private(set) var isRecording = false
     @Published private(set) var recordingStartedAt: Date?
-    @Published var selectedTab: AppTab = .capture
+    @Published var selectedTab: AppTab = .gallery
     @Published var captureMode: CaptureMode = .photo
     @Published private(set) var focusMark: FocusMark?
     /// Flip live view left to right (display only), like Canon's mirror button.

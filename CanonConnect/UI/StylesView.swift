@@ -44,7 +44,7 @@ struct StylesView: View {
                 }
             }
             .onAppear {
-                if family.isEmpty { family = looks.families.first ?? "" }
+                if family.isEmpty { family = chipFamilies.first ?? "" }
                 syncThumbBase()
             }
             .onChange(of: samples.activeID) { _ in syncThumbBase() }
@@ -132,7 +132,7 @@ struct StylesView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack {
                 familyChip(tr("Của tôi (.cube)"))
-                ForEach(looks.families, id: \.self) { familyChip($0) }
+                ForEach(chipFamilies, id: \.self) { familyChip($0) }
             }
             .padding(.horizontal)
         }
@@ -157,7 +157,7 @@ struct StylesView: View {
             .buttonStyle(.plain)
         } else {
             tile(look: .neutral)
-            ForEach(looks.looks(in: family)) { tile(look: $0).id($0.id) }
+            ForEach(looks.looks(in: family).filter { $0.id != LookRecipe.neutral.id }) { tile(look: $0).id($0.id) }
         }
     }
 
@@ -357,9 +357,13 @@ struct StylesView: View {
         captures.items.first { $0.kind == .jpeg && !$0.isStyledCopy && $0.hasLocalFile }?.url
     }
 
+    /// Style families as chips. The neutral look sits first in every family's row, so it has no chip.
+    private var chipFamilies: [String] { looks.families.filter { $0 != LookRecipe.neutral.family } }
+
     private func familyChip(_ name: String) -> some View {
         Button(tr(name)) { family = name }
             .font(.caption)
+            .foregroundStyle(family == name ? Color.white : Color.accentColor)
             .padding(.horizontal, 10).padding(.vertical, 6)
             .background(family == name ? Color.accentColor : Color.white.opacity(0.1))
             .clipShape(Capsule())

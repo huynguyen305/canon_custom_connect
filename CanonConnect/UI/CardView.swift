@@ -225,10 +225,12 @@ struct CardView: View {
                     } label: {
                         Label(tr("Nguyên bản"), systemImage: "photo")
                     }
-                    Button {
-                        card.importSelected(small: true) { url in await captures.importDownloaded(url: url) }
-                    } label: {
-                        Label(tr("Bản 3MP (nhẹ, nhanh hơn)"), systemImage: "photo.badge.arrow.down")
+                    if SaveSize.current != .full {
+                        Button {
+                            card.importSelected(small: true) { url in await captures.importDownloaded(url: url) }
+                        } label: {
+                            Label(tr("Bản %@ (nhẹ, nhanh hơn)", SaveSize.current.label), systemImage: "photo.badge.arrow.down")
+                        }
                     }
                 } label: {
                     Label(tr("Nhập"), systemImage: "square.and.arrow.down")
@@ -349,11 +351,11 @@ struct CardPhotoViewer: View {
                 if busy {
                     ProgressView().tint(.white)
                 } else {
-                    if entry.kind != .video {
+                    if entry.kind != .video, SaveSize.current != .full {
                         Button {
                             card.download(entry, small: true) { url in await captures.importDownloaded(url: url) }
                         } label: {
-                            Label(tr("Lưu 3MP"), systemImage: "photo")
+                            Label(tr("Lưu %@", SaveSize.current.label), systemImage: "photo")
                         }
                         .buttonStyle(.bordered)
                         .tint(.white)

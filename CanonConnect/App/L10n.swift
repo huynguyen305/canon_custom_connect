@@ -38,6 +38,10 @@ enum L10n {
     }
 
     static let en: [String: String] = [
+        "Bản %@ (nhẹ, nhanh hơn)": "%@ copy (lighter, faster)",
+        "Lưu %@": "Save %@",
+        "Cỡ ảnh lưu về điện thoại": "Photo size saved to phone",
+        "Áp dụng cho ảnh JPEG mới chụp và ảnh lưu từ thẻ, qua cáp hay Wi-Fi. Ảnh nhỏ lưu nhanh hơn và tốn ít dung lượng hơn; app vẫn giữ thông tin chụp (ngày, ống kính, thông số). RAW và video luôn giữ nguyên. Khi lưu RAW từ thẻ ở cỡ nhỏ, app dùng ảnh xem trước có sẵn trong RAW (khoảng 1,7MP) nên không tải cả tệp. Ở màn Thẻ, nút Lưu nguyên bản vẫn còn.": "Applies to new JPEG shots and to photos saved from the card, over cable or Wi-Fi. Smaller photos save faster and take less space; shooting details (date, lens, settings) are kept. RAW and video always stay full size. When a RAW is saved from the card at a smaller size, the app uses the preview inside the RAW (about 1.7MP), so the whole file isn't downloaded. On the Card screen, Save original is still there.",
         "Không tải được %@: %@": "Couldn't download %@: %@",
         "Không lưu được %@: %@": "Couldn't save %@: %@",
         "Đã nhập %@ tệp, %@ tệp lỗi.": "Imported %@ files, %@ failed.",

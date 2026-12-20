@@ -101,6 +101,9 @@ final class CanonEOSSession: ObservableObject {
 
     init(transport: PTPTransport) {
         self.transport = transport
+        // Over Wi-Fi the link is better spent on photos: live view starts on the camera's own
+        // screen and moves to the phone only when the user picks Phone.
+        if transport.kind == .wifi { liveOutput = .camera }
     }
 
     func start() async {
@@ -392,6 +395,11 @@ final class CanonEOSSession: ObservableObject {
             var warned = false
             while !Task.isCancelled {
                 guard let self, self.liveGeneration == generation, self.liveOutput != .camera else { return }
+                if self.transport.kind == .wifi, TransferActivity.active > 0 {
+                    // Photos first: live view waits while a photo is coming over Wi-Fi.
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    continue
+                }
                 do {
                     let (resp, data) = try await self.transport.execute(
                         PTPOperation(CanonOp.getViewFinderData, self.viewFinderParams), sending: nil)
@@ -559,5 +567,19 @@ final class CanonEOSSession: ObservableObject {
     func label(_ prop: CanonProp) -> String {
         guard let v = values[prop] else { return "—" }
         return trLabel(prop: prop, value: v)
+    }
+}
+
+
+/// Photo downloads in progress (new shots, card imports, full-size previews). Over Wi-Fi live
+/// view pauses while any run, so the link's bandwidth goes to the photos.
+@MainActor
+enum TransferActivity {
+    static var active = 0
+
+    static func run<T>(_ body: () async -> T) async -> T {
+        active += 1
+        defer { active -= 1 }
+        return await body()
     }
 }

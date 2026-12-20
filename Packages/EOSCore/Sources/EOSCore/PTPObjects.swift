@@ -92,3 +92,66 @@ public enum EmbeddedJPEG {
         return nil
     }
 }
+
+/// Canon GetObjectInfoEx (0x9109): every object in one folder in a single reply, so a card can be
+/// listed with one request per folder instead of one GetObjectInfo per file (slow over Wi-Fi).
+/// Layout as in libgphoto2 (ptp_unpack_Canon_EOS_FE): UINT32 count, then per entry UINT32 entry
+/// size (including itself) followed by handle @0, storage @4, format @8 (UINT16), flags @16, size @20,
+/// 13-byte file name @32, time @48 (seconds, camera clock).
+public struct CanonFolderEntry: Equatable {
+    public var handle: UInt32
+    public var storageID: UInt32
+    public var format: UInt16
+    public var size: UInt32
+    public var filename: String
+    /// Raw camera clock value; see `CanonFolderList.date(_:offset:)`.
+    public var time: UInt32
+    public var isFolder: Bool { format == 0x3001 }
+
+    public init(handle: UInt32, storageID: UInt32, format: UInt16, size: UInt32, filename: String, time: UInt32) {
+        self.handle = handle; self.storageID = storageID; self.format = format
+        self.size = size; self.filename = filename; self.time = time
+    }
+}
+
+public enum CanonFolderList {
+    /// Returns nil when the reply does not look like the expected layout, so callers can fall back.
+    public static func parse(_ data: Data) -> [CanonFolderEntry]? {
+        let b = [UInt8](data)
+        func u32(_ o: Int) -> UInt32 { UInt32(b[o]) | UInt32(b[o + 1]) << 8 | UInt32(b[o + 2]) << 16 | UInt32(b[o + 3]) << 24 }
+        func u16(_ o: Int) -> UInt16 { UInt16(b[o]) | UInt16(b[o + 1]) << 8 }
+        guard b.count >= 4 else { return nil }
+        let count = Int(u32(0))
+        guard count >= 0, count <= 100_000 else { return nil }
+        var out: [CanonFolderEntry] = []
+        out.reserveCapacity(count)
+        var p = 4
+        for _ in 0..<count {
+            guard p + 4 <= b.count else { return nil }
+            let entrySize = Int(u32(p))
+            let e = p + 4
+            // The entry size counts its own 4 bytes.
+            guard entrySize >= 56, p + entrySize <= b.count else { return nil }
+            var nameBytes: [UInt8] = []
+            for i in 0..<13 {
+                let c = b[e + 32 + i]
+                if c == 0 { break }
+                guard c >= 0x20, c < 0x7F else { return nil }
+                nameBytes.append(c)
+            }
+            guard !nameBytes.isEmpty else { return nil }
+            out.append(CanonFolderEntry(handle: u32(e), storageID: u32(e + 4), format: u16(e + 8),
+                                        size: u32(e + 20), filename: String(decoding: nameBytes, as: UTF8.self),
+                                        time: u32(e + 48)))
+            p += entrySize
+        }
+        return out
+    }
+
+    /// The camera clock is local time written as seconds since 1970. `offset` (seconds) is added
+    /// so the result matches the dates GetObjectInfo gives for the same files.
+    public static func date(_ time: UInt32, offset: TimeInterval) -> Date? {
+        guard time > 0 else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(time) + offset)
+    }
+}

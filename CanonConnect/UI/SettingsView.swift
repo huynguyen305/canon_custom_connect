@@ -5,6 +5,7 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
     @AppStorage(L10n.storageKey) private var language = AppLanguage.en.rawValue
+    @AppStorage(SaveSize.storageKey) private var saveSize = SaveSize.full.rawValue
 
     var body: some View {
         NavigationStack {
@@ -71,6 +72,16 @@ struct SettingsView: View {
                     }
                 } header: {
                     InfoHeader(title: tr("Nguồn máy ảnh"), info: tr("Đổi cài đặt tự tắt (Auto power off) của máy ảnh trong lúc nối với app. Bấm Ngắt kết nối thì app trả lại cài đặt cũ; nếu mất kết nối giữa chừng, app trả lại ở lần nối sau khi anh chọn lại \"Theo cài đặt máy ảnh\". Không tự tắt tốn pin hơn."))
+                }
+
+                Section {
+                    Picker(selection: $saveSize) {
+                        ForEach(SaveSize.allCases) { Text($0.label).tag($0.rawValue) }
+                    } label: {
+                        Label(tr("Cỡ ảnh lưu về điện thoại"), systemImage: "photo.badge.arrow.down")
+                    }
+                } header: {
+                    InfoHeader(title: tr("Ảnh"), info: tr("Áp dụng cho ảnh JPEG mới chụp và ảnh lưu từ thẻ, qua cáp hay Wi-Fi. Ảnh nhỏ lưu nhanh hơn và tốn ít dung lượng hơn; app vẫn giữ thông tin chụp (ngày, ống kính, thông số). RAW và video luôn giữ nguyên. Khi lưu RAW từ thẻ ở cỡ nhỏ, app dùng ảnh xem trước có sẵn trong RAW (khoảng 1,7MP) nên không tải cả tệp. Ở màn Thẻ, nút Lưu nguyên bản vẫn còn."))
                 }
 
                 Section {

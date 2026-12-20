@@ -10,8 +10,9 @@ import EOSCore
 ///
 /// Two backends:
 /// - USB: ImageCaptureCore's catalog (`ICCameraFile`).
-/// - Wi-Fi (v0.5.3): plain PTP over the PTP/IP link: GetStorageIDs, GetObjectHandles per folder,
-///   GetObjectInfo per file, GetThumb for thumbnails. ImageCaptureCore does not see Wi-Fi cameras.
+/// - Wi-Fi (v0.5.3): PTP over the PTP/IP link. Since v0.6.1 the list comes from Canon's
+///   GetObjectInfoEx, one request per folder; older path (GetObjectHandles + GetObjectInfo per
+///   file) is the fallback. GetThumb for thumbnails, only for days the user opens. ImageCaptureCore does not see Wi-Fi cameras.
 ///   The list fills in as it is read, newest folder first. Thumbnails load newest-requested first
 ///   and are cached on the phone, so a second visit is quick.
 @MainActor
@@ -43,8 +44,6 @@ final class CardBrowser: ObservableObject {
         var id: String { rawValue }
     }
 
-    /// Long edge of a "3MP" copy: 2121 x 1414 is 3.0 megapixels for the RP's 3:2 frame.
-    nonisolated static let smallLongEdge = 2121
 
     @Published private(set) var entries: [Entry] = []
     @Published private(set) var thumbnails: [String: UIImage] = [:]
@@ -179,7 +178,45 @@ final class CardBrowser: ObservableObject {
                 let storages = PTPObjectInfo.uint32Array(try await t.run(PTPOp.getStorageIDs))
                     .filter { $0 & 0xFFFF != 0 } // logical storage present (card inserted)
                 if storages.isEmpty { self?.message = tr("Máy ảnh không báo thẻ nhớ nào.") }
+                var fast = true
+                var clockOffset: TimeInterval?
                 for storage in storages {
+                    // Fast path: one GetObjectInfoEx per folder gives every file's name, size and
+                    // date at once (EOS Utility reads the card this way). Falls back to one
+                    // GetObjectInfo per file if the camera refuses it or the reply is unexpected.
+                    if fast {
+                        var folders: [UInt32] = [0xFFFF_FFFF]
+                        var files: [CanonFolderEntry] = []
+                        var ok = true
+                        while let parent = folders.popLast() {
+                            if Task.isCancelled { return }
+                            guard let data = try? await t.run(CanonOp.getObjectInfoEx, [storage, parent, 0x0010_0000]),
+                                  let list = CanonFolderList.parse(data) else { ok = false; break }
+                            for e in list {
+                                if e.isFolder {
+                                    folders.append(e.handle)
+                                } else if CapturedFileKind.classify(name: e.filename, format: e.format) != .other {
+                                    files.append(e)
+                                }
+                            }
+                        }
+                        if ok {
+                            if clockOffset == nil {
+                                clockOffset = await Self.clockOffset(t, probe: files.max { $0.handle < $1.handle })
+                            }
+                            let offset = clockOffset ?? -TimeInterval(TimeZone.current.secondsFromGMT())
+                            for e in files {
+                                found.append(Entry(id: "wifi:\(storage):\(e.handle)", source: .wifi(handle: e.handle),
+                                                   name: e.filename, size: Int64(e.size),
+                                                   date: CanonFolderList.date(e.time, offset: offset)))
+                            }
+                            publish(true)
+                            DebugLog.note("Card over Wi-Fi: \(files.count) files indexed with GetObjectInfoEx")
+                            continue
+                        }
+                        fast = false
+                        DebugLog.note("Card over Wi-Fi: GetObjectInfoEx not usable, reading file by file")
+                    }
                     var folders: [(UInt32, String)] = [(0xFFFF_FFFF, "")]
                     while let (parent, _) = folders.popLast() {
                         if Task.isCancelled { return }
@@ -211,6 +248,17 @@ final class CardBrowser: ObservableObject {
             self?.listing = nil
             self?.listTask = nil
         }
+    }
+
+    /// GetObjectInfoEx gives the camera clock as raw seconds; GetObjectInfo gives a date string.
+    /// Reading one file both ways gives the offset (rounded to 15 minutes) that makes them agree.
+    private static func clockOffset(_ t: PTPTransport, probe: CanonFolderEntry?) async -> TimeInterval? {
+        guard let probe, probe.time > 0,
+              let data = try? await t.run(PTPOp.getObjectInfo, [probe.handle]),
+              let date = PTPObjectInfo.parse(data)?.captureDate else { return nil }
+        let raw = date.timeIntervalSince1970 - TimeInterval(probe.time)
+        let rounded = (raw / 900).rounded() * 900
+        return abs(rounded) <= 14 * 3600 ? rounded : nil
     }
 
     // MARK: Thumbnails
@@ -292,6 +340,8 @@ final class CardBrowser: ObservableObject {
             previewLoading.insert(entry.id)
             Task { [weak self] in
                 let started = Date()
+                TransferActivity.active += 1
+                defer { TransferActivity.active -= 1 }
                 var jpeg: Data?
                 if entry.kind == .raw {
                     // A CR3 carries a 1620x1080 JPEG preview near its start: read only that part.
@@ -404,7 +454,7 @@ final class CardBrowser: ObservableObject {
 
     /// Downloads the selected files one after another (the camera handles one transfer at a time
     /// best), JPEGs before RAWs, and hands each finished file to `completion`.
-    /// With `small`, each photo is saved as a 3MP JPEG instead of the original.
+    /// With `small`, each photo is saved at the size chosen in Settings instead of the original.
     func importSelected(small: Bool = false, completion: @escaping (URL) async -> Void) {
         let queue = entries.filter { selected.contains($0.id) }.sorted { $0.kind < $1.kind }
         guard !queue.isEmpty, importTask == nil else { return }
@@ -451,18 +501,23 @@ final class CardBrowser: ObservableObject {
         defer { downloading.remove(entry.id) }
         let folder = CaptureCoordinator.folder
         let base = (entry.name as NSString).deletingPathExtension
-        let smallURL = folder.appendingPathComponent("\(base)_3MP.jpg")
+        let size = SaveSize.current
+        let small = small && size != .full
+        let edge = size.longEdge ?? 0
+        let smallURL = folder.appendingPathComponent("\(base)_\(size.rawValue)MP.jpg")
         switch entry.source {
         case .usb(let file):
             guard let url = await downloadUSB(file, name: entry.name) else { return nil }
             guard small, entry.kind != .video, let data = try? Data(contentsOf: url) else { return url }
-            return await Self.writeSmall(from: data, to: smallURL) ?? url
+            return await Self.writeSmall(from: data, to: smallURL, maxPixel: edge) ?? url
         case .wifi(let h):
             guard let t = transport else { return nil }
+            TransferActivity.active += 1
+            defer { TransferActivity.active -= 1 }
             if small, entry.kind == .raw, let head = await Self.readHead(t, handle: h, bytes: 1_500_000),
                let preview = EmbeddedJPEG.largest(in: head, minimumBytes: 50_000) {
                 // RAW: the embedded preview (about 1.7MP) is the quick small copy, no full download.
-                return await Self.writeSmall(from: preview, to: smallURL)
+                return await Self.writeSmall(from: preview, to: smallURL, maxPixel: edge)
             }
             let data: Data
             if let cached = originals.first(where: { $0.id == entry.id })?.data {
@@ -476,7 +531,7 @@ final class CardBrowser: ObservableObject {
                 }
             }
             if small, entry.kind != .video {
-                return await Self.writeSmall(from: data, to: smallURL)
+                return await Self.writeSmall(from: data, to: smallURL, maxPixel: edge)
             }
             let url = folder.appendingPathComponent(entry.name)
             do {
@@ -521,12 +576,20 @@ final class CardBrowser: ObservableObject {
         return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
     }
 
-    /// Writes a JPEG no larger than 3MP, keeping the original's EXIF (date, camera, exposure).
-    nonisolated static func writeSmall(from data: Data, to url: URL) async -> URL? {
-        await Task.detached(priority: .userInitiated) { () -> URL? in
+    /// Writes a smaller JPEG (long edge `maxPixel`), keeping the original's EXIF (date, camera, exposure).
+    nonisolated static func writeSmall(from data: Data, to url: URL, maxPixel: Int) async -> URL? {
+        guard let out = await smallJPEG(from: data, maxPixel: maxPixel), (try? out.write(to: url, options: .atomic)) != nil
+        else { return nil }
+        return url
+    }
+
+    /// A smaller JPEG in memory, with the original's EXIF. Never larger than the source.
+    nonisolated static func smallJPEG(from data: Data, maxPixel: Int) async -> Data? {
+        await Task.detached(priority: .userInitiated) { () -> Data? in
+            let out = NSMutableData()
             guard let src = CGImageSourceCreateWithData(data as CFData, nil),
-                  let image = downsample(data, maxPixel: smallLongEdge),
-                  let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
+                  let image = downsample(data, maxPixel: maxPixel),
+                  let dest = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil)
             else { return nil }
             var props = (CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]) ?? [:]
             props[kCGImagePropertyOrientation] = 1 // the pixels are already turned upright
@@ -538,7 +601,7 @@ final class CardBrowser: ObservableObject {
                 props[kCGImagePropertyTIFFDictionary] = tiff
             }
             CGImageDestinationAddImage(dest, image, props as CFDictionary)
-            return CGImageDestinationFinalize(dest) ? url : nil
+            return CGImageDestinationFinalize(dest) ? out as Data : nil
         }.value
     }
 }

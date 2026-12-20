@@ -160,8 +160,12 @@ struct CaptureView: View {
             Label(tr("Chưa nối máy ảnh. Cắm cáp USB-C rồi mở Cài đặt"), systemImage: "cable.connector")
                 .font(.footnote)
                 .multilineTextAlignment(.center)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
         }
         .padding(.vertical, 8)
+        .padding(.horizontal, 16)
     }
 
     private func dial(_ session: CanonEOSSession, _ prop: CanonProp) -> some View {

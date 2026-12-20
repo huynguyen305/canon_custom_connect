@@ -389,4 +389,30 @@ final class AFGridTests: XCTestCase {
         let one = [CameraAFFrame(status: 16, x: 3000, y: 1954, width: 240, height: 240)]
         XCTAssertEqual(CameraAFFrame.visible(one), one)
     }
+
+    func testCanonFolderList() {
+        func entry(_ handle: UInt32, _ format: UInt16, _ size: UInt32, _ name: String, _ time: UInt32) -> [UInt8] {
+            var e = [UInt8](repeating: 0, count: 64)
+            func put32(_ v: UInt32, _ o: Int) { for i in 0..<4 { e[o + i] = UInt8((v >> (8 * UInt32(i))) & 0xFF) } }
+            put32(handle, 0); put32(0x0002_0001, 4)
+            e[8] = UInt8(format & 0xFF); e[9] = UInt8(format >> 8)
+            put32(size, 20)
+            for (i, c) in name.utf8.enumerated() { e[32 + i] = c }
+            put32(time, 48)
+            var out = [UInt8]()
+            let total = UInt32(e.count + 4)
+            for i in 0..<4 { out.append(UInt8((total >> (8 * UInt32(i))) & 0xFF)) }
+            return out + e
+        }
+        var data: [UInt8] = [2, 0, 0, 0]
+        data += entry(0x9000_0001, 0x3001, 0, "100CANON", 0)
+        data += entry(0x9100_0002, 0xB103, 25_000_000, "IMG_0001.CR3", 1_766_000_000)
+        let list = CanonFolderList.parse(Data(data))
+        XCTAssertEqual(list?.count, 2)
+        XCTAssertEqual(list?[0].isFolder, true)
+        XCTAssertEqual(list?[1].filename, "IMG_0001.CR3")
+        XCTAssertEqual(list?[1].size, 25_000_000)
+        XCTAssertEqual(list?[1].time, 1_766_000_000)
+        XCTAssertNil(CanonFolderList.parse(Data([5, 0, 0, 0, 1, 2])))
+    }
 }

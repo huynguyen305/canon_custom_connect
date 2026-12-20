@@ -122,7 +122,7 @@ final class CaptureCoordinator: ObservableObject {
     private func drain() async {
         while let ref = queue.dequeue() {
             pending = queue.count + 1
-            await transfer(ref)
+            await TransferActivity.run { await transfer(ref) }
         }
         pending = 0
         worker = nil
@@ -132,7 +132,12 @@ final class CaptureCoordinator: ObservableObject {
         guard let session else { return }
         do {
             let started = Date()
-            let data = try await session.download(ref)
+            var data = try await session.download(ref)
+            // Smaller JPEGs when chosen in Settings (RAW, HEIF and video keep their full size).
+            if ref.kind == .jpeg, let edge = SaveSize.current.longEdge,
+               let small = await CardBrowser.smallJPEG(from: data, maxPixel: edge) {
+                data = small
+            }
             let name = ref.name.isEmpty ? "IMG_\(ref.handle).\(ref.kind == .raw ? "CR3" : "JPG")" : ref.name
             let url = Self.folder.appendingPathComponent(name)
             try data.write(to: url, options: .atomic)
