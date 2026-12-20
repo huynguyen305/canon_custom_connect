@@ -60,7 +60,7 @@ struct CaptureView: View {
             Spacer(minLength: 0)
             LiveViewPane(showStatusInside: false)
             Spacer(minLength: 0)
-            if let session = model.session, let prop = activeParam {
+            if expanded, let session = model.session, let prop = activeParam {
                 dial(session, prop)
                     .background(Color.black.opacity(0.85))
             }
@@ -74,7 +74,13 @@ struct CaptureView: View {
                     Spacer()
                     PhotoVideoSwitch().needsCamera(model.session != nil)
                     Spacer()
-                    Button { withAnimation { expanded.toggle() } } label: {
+                    Button {
+                        withAnimation {
+                            expanded.toggle()
+                            // Folding the panel also closes the open dial.
+                            if !expanded { activeParam = nil }
+                        }
+                    } label: {
                         Image(systemName: expanded ? "chevron.down" : "chevron.up")
                             .font(.system(size: 20, weight: .semibold))
                             .frame(width: 34, height: 44)
@@ -114,7 +120,7 @@ struct CaptureView: View {
             .padding(.vertical, 18)
             ZStack(alignment: .bottom) {
                 LiveViewPane(showStatusInside: true)
-                if let session = model.session, let prop = activeParam {
+                if expanded, let session = model.session, let prop = activeParam {
                     dial(session, prop)
                         .background(Color.black.opacity(0.7))
                 }
@@ -130,7 +136,13 @@ struct CaptureView: View {
                     Spacer()
                     AFButton().needsCamera(model.session != nil)
                     Spacer()
-                    Button { withAnimation { expanded.toggle() } } label: {
+                    Button {
+                        withAnimation {
+                            expanded.toggle()
+                            // Folding the panel also closes the open dial.
+                            if !expanded { activeParam = nil }
+                        }
+                    } label: {
                         Image(systemName: expanded ? "chevron.right" : "chevron.left")
                             .font(.system(size: 20, weight: .semibold))
                             .frame(width: 44, height: 34)
@@ -1225,7 +1237,7 @@ struct CaptureSettingsSheet: View {
             .navigationTitle(tr("Cài đặt chụp"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Xong") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button(tr("Xong")) { dismiss() } }
             }
         }
         .preferredColorScheme(.dark)

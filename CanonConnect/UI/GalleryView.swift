@@ -72,7 +72,7 @@ struct GalleryView: View {
                         Section {
                             if expanded.contains(day.id) {
                                 LazyVGrid(columns: columns, spacing: 2) {
-                                    ForEach(day.items) { cell($0) }
+                                    ForEach(day.items) { cell($0).dragSelectCell($0.id) }
                                 }
                             }
                         } header: {
@@ -80,6 +80,9 @@ struct GalleryView: View {
                         }
                     }
                 }
+                .dragSelect(enabled: selecting,
+                            order: days.filter { expanded.contains($0.id) }.flatMap { $0.items.map(\.id) },
+                            selection: $selected)
                 .padding(.bottom, 80)
             }
             .navigationTitle(tr("Ảnh trên điện thoại"))
@@ -97,7 +100,7 @@ struct GalleryView: View {
                     .disabled(days.isEmpty)
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(selecting ? "Xong" : tr("Chọn")) {
+                    Button(selecting ? tr("Xong") : tr("Chọn")) {
                         selecting.toggle()
                         if !selecting { selected = [] }
                     }

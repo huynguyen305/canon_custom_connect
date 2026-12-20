@@ -58,7 +58,7 @@ struct CardView: View {
                         Section {
                             if expanded.contains(day.id) {
                                 LazyVGrid(columns: columns, spacing: 2) {
-                                    ForEach(day.entries) { entry in cell(entry) }
+                                    ForEach(day.entries) { entry in cell(entry).dragSelectCell(entry.id) }
                                 }
                             }
                         } header: {
@@ -66,6 +66,9 @@ struct CardView: View {
                         }
                     }
                 }
+                .dragSelect(enabled: selecting,
+                            order: card.days.filter { expanded.contains($0.id) }.flatMap { $0.entries.map(\.id) },
+                            selection: $card.selected)
                 .padding(.bottom, 80)
             }
             .navigationTitle(tr("Ảnh trên thẻ"))
@@ -87,7 +90,7 @@ struct CardView: View {
                     .disabled(card.days.isEmpty)
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(selecting ? "Xong" : tr("Chọn")) {
+                    Button(selecting ? tr("Xong") : tr("Chọn")) {
                         selecting.toggle()
                         if !selecting { card.selected = [] }
                     }

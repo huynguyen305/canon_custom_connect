@@ -38,6 +38,8 @@ enum L10n {
     }
 
     static let en: [String: String] = [
+        "Xong": "Done",
+        "Đọc thẻ bị gián đoạn: %@": "Reading the card was interrupted: %@",
         "Bản %@ (nhẹ, nhanh hơn)": "%@ copy (lighter, faster)",
         "Lưu %@": "Save %@",
         "Cỡ ảnh lưu về điện thoại": "Photo size saved to phone",

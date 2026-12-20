@@ -76,7 +76,7 @@ struct StylesView: View {
                     ScrollView { sampleRow.padding() }
                         .navigationTitle(tr("Ảnh mẫu"))
                         .navigationBarTitleDisplayMode(.inline)
-                        .toolbar { Button("Xong") { showSamples = false } }
+                        .toolbar { Button(tr("Xong")) { showSamples = false } }
                 }
                 .presentationDetents([.height(220)])
             }
@@ -252,7 +252,7 @@ struct StylesView: View {
             }
             .navigationTitle(tr("Tuỳ chọn style"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Xong") { showOptions = false } }
+            .toolbar { Button(tr("Xong")) { showOptions = false } }
         }
         .presentationDetents([.medium, .large])
     }

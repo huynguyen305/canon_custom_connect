@@ -12,15 +12,21 @@ import EOSCore
 /// - USB: ImageCaptureCore's catalog (`ICCameraFile`).
 /// - Wi-Fi (v0.5.3): PTP over the PTP/IP link. Since v0.6.1 the list comes from Canon's
 ///   GetObjectInfoEx, one request per folder; older path (GetObjectHandles + GetObjectInfo per
-///   file) is the fallback. GetThumb for thumbnails, only for days the user opens. ImageCaptureCore does not see Wi-Fi cameras.
+///   file) is the fallback. GetThumb for thumbnails, only for days the user opens.
+///   ImageCaptureCore does not see Wi-Fi cameras.
+/// - USB (v0.6.2): the same GetObjectInfoEx index over the session's PTP link, so the list
+///   appears without waiting for ImageCaptureCore to walk the card; downloads still go through
+///   ImageCaptureCore when its catalog has the file. Its catalog is the fallback list.
 ///   The list fills in as it is read, newest folder first. Thumbnails load newest-requested first
 ///   and are cached on the phone, so a second visit is quick.
 @MainActor
 final class CardBrowser: ObservableObject {
     struct Entry: Identifiable {
         enum Source {
+            /// From ImageCaptureCore's catalog (USB fallback).
             case usb(ICCameraFile)
-            case wifi(handle: UInt32)
+            /// A PTP object handle, read over Wi-Fi or over the USB session's PTP link.
+            case ptp(handle: UInt32)
         }
         let id: String
         let source: Source
@@ -61,12 +67,21 @@ final class CardBrowser: ObservableObject {
 
     var isWiFi: Bool { transport != nil }
     var isAttached: Bool { transport != nil || camera != nil }
+    /// The PTP link used for listing, thumbnails, previews and downloads of `.ptp` entries.
+    private var link: PTPTransport? { transport ?? usbPTP }
+    /// USB lists the card with the same one-request-per-folder index as Wi-Fi. If the camera
+    /// refuses it, ImageCaptureCore's catalog is used instead.
+    private var usbIndexFailed = false
+    private var usesUSBIndex: Bool { camera != nil && usbPTP != nil && !usbIndexFailed }
     private var refreshTask: Task<Void, Never>?
 
     /// Catalog changes come one file at a time while ImageCaptureCore reads the card; rebuilding
     /// and sorting the whole list for each was slow. Coalesce them and skip when not attached.
     func scheduleRefresh() {
         guard camera != nil, refreshTask == nil else { return }
+        // With the fast index, ImageCaptureCore's first pass over the card (one change per file)
+        // is not needed; later changes (new shots) still refresh the list.
+        if usesUSBIndex, (camera?.contentCatalogPercentCompleted ?? 100) < 100 { return }
         refreshTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 400_000_000)
             self?.refreshTask = nil
@@ -129,6 +144,7 @@ final class CardBrowser: ObservableObject {
         camera = nil
         transport = nil
         usbPTP = nil
+        usbIndexFailed = false
         entries = []
         thumbnails = [:]
         previews = [:]
@@ -140,7 +156,9 @@ final class CardBrowser: ObservableObject {
     }
 
     func refresh() {
-        if let camera {
+        if usesUSBIndex {
+            listOverPTP()
+        } else if let camera {
             let files = (camera.mediaFiles ?? []).compactMap { $0 as? ICCameraFile }
             entries = files
                 .map { f in
@@ -155,14 +173,16 @@ final class CardBrowser: ObservableObject {
                 loggedFiles = entries.count
             }
         } else if transport != nil {
-            listOverWiFi()
+            listOverPTP()
         }
     }
 
     // MARK: Wi-Fi listing
 
-    private func listOverWiFi() {
-        guard let t = transport, listTask == nil else { return }
+    private func listOverPTP() {
+        guard let t = link, listTask == nil else { return }
+        let usb = transport == nil
+        let tag = usb ? "USB" : "Wi-Fi"
         listing = 0
         message = nil
         listTask = Task { [weak self] in
@@ -206,15 +226,24 @@ final class CardBrowser: ObservableObject {
                             }
                             let offset = clockOffset ?? -TimeInterval(TimeZone.current.secondsFromGMT())
                             for e in files {
-                                found.append(Entry(id: "wifi:\(storage):\(e.handle)", source: .wifi(handle: e.handle),
+                                found.append(Entry(id: "ptp:\(storage):\(e.handle)", source: .ptp(handle: e.handle),
                                                    name: e.filename, size: Int64(e.size),
                                                    date: CanonFolderList.date(e.time, offset: offset)))
                             }
                             publish(true)
-                            DebugLog.note("Card over Wi-Fi: \(files.count) files indexed with GetObjectInfoEx")
+                            DebugLog.note("Card over \(tag): \(files.count) files indexed with GetObjectInfoEx")
                             continue
                         }
                         fast = false
+                        if usb {
+                            // ImageCaptureCore's catalog beats reading file by file over USB.
+                            DebugLog.note("Card over USB: GetObjectInfoEx not usable, using ImageCaptureCore's list")
+                            self?.usbIndexFailed = true
+                            self?.listing = nil
+                            self?.listTask = nil
+                            self?.refresh()
+                            return
+                        }
                         DebugLog.note("Card over Wi-Fi: GetObjectInfoEx not usable, reading file by file")
                     }
                     var folders: [(UInt32, String)] = [(0xFFFF_FFFF, "")]
@@ -230,7 +259,7 @@ final class CardBrowser: ObservableObject {
                             if info.isFolder {
                                 subfolders.append((h, info.filename))
                             } else if CapturedFileKind.classify(name: info.filename, format: info.format) != .other {
-                                found.append(Entry(id: "wifi:\(storage):\(h)", source: .wifi(handle: h),
+                                found.append(Entry(id: "ptp:\(storage):\(h)", source: .ptp(handle: h),
                                                    name: info.filename, size: Int64(info.size), date: info.captureDate))
                                 publish()
                             }
@@ -242,9 +271,10 @@ final class CardBrowser: ObservableObject {
                 publish(true)
             } catch {
                 publish(true)
-                self?.message = tr("Đọc thẻ qua Wi-Fi bị gián đoạn: %@", "\(error.localizedDescription)")
+                self?.message = usb ? tr("Đọc thẻ bị gián đoạn: %@", "\(error.localizedDescription)")
+                                    : tr("Đọc thẻ qua Wi-Fi bị gián đoạn: %@", "\(error.localizedDescription)")
             }
-            DebugLog.note("Card over Wi-Fi: \(found.count) files listed")
+            DebugLog.note("Card over \(tag): \(found.count) files listed")
             self?.listing = nil
             self?.listTask = nil
         }
@@ -279,7 +309,7 @@ final class CardBrowser: ObservableObject {
                     }
                 }
             }
-        case .wifi:
+        case .ptp:
             if let cached = ThumbCache.read(entry) {
                 thumbnails[entry.id] = cached
                 return
@@ -292,11 +322,11 @@ final class CardBrowser: ObservableObject {
 
     /// One thumbnail at a time over Wi-Fi, the most recently requested first (what is on screen).
     private func startThumbWorker() {
-        guard thumbTask == nil, let t = transport else { return }
+        guard thumbTask == nil, let t = link else { return }
         thumbTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, let entry = self.thumbQueue.popLast() else { break }
-                guard self.thumbnails[entry.id] == nil, case .wifi(let h) = entry.source else { continue }
+                guard self.thumbnails[entry.id] == nil, case .ptp(let h) = entry.source else { continue }
                 if let data = try? await t.run(PTPOp.getThumb, [h]), let image = UIImage(data: data) {
                     self.thumbnails[entry.id] = image
                     ThumbCache.write(entry, data: data)
@@ -335,8 +365,8 @@ final class CardBrowser: ObservableObject {
                     }
                 }
             }
-        case .wifi(let h):
-            guard let t = transport else { return }
+        case .ptp(let h):
+            guard let t = link else { return }
             previewLoading.insert(entry.id)
             Task { [weak self] in
                 let started = Date()
@@ -425,9 +455,9 @@ final class CardBrowser: ObservableObject {
             camera.requestDeleteFiles(usbFiles)
             doomed.filter { if case .usb = $0.source { return true } else { return false } }.forEach { deleted.insert($0.id) }
         }
-        if let t = transport {
+        if let t = link {
             for e in doomed {
-                guard case .wifi(let h) = e.source else { continue }
+                guard case .ptp(let h) = e.source else { continue }
                 var ok = false
                 var code: UInt16 = 0
                 for (op, params) in [(CanonOp.deleteObject, [h]), (UInt16(0x100B), [h, 0])] {
@@ -510,8 +540,14 @@ final class CardBrowser: ObservableObject {
             guard let url = await downloadUSB(file, name: entry.name) else { return nil }
             guard small, entry.kind != .video, let data = try? Data(contentsOf: url) else { return url }
             return await Self.writeSmall(from: data, to: smallURL, maxPixel: edge) ?? url
-        case .wifi(let h):
-            guard let t = transport else { return nil }
+        case .ptp(let h):
+            // USB: ImageCaptureCore downloads the same file faster and streams big videos to disk.
+            if usbPTP != nil, let file = iccFile(named: entry.name, size: entry.size) {
+                guard let url = await downloadUSB(file, name: entry.name) else { return nil }
+                guard small, entry.kind != .video, let data = try? Data(contentsOf: url) else { return url }
+                return await Self.writeSmall(from: data, to: smallURL, maxPixel: edge) ?? url
+            }
+            guard let t = link else { return nil }
             TransferActivity.active += 1
             defer { TransferActivity.active -= 1 }
             if small, entry.kind == .raw, let head = await Self.readHead(t, handle: h, bytes: 1_500_000),
@@ -542,6 +578,12 @@ final class CardBrowser: ObservableObject {
                 return nil
             }
         }
+    }
+
+    /// The ImageCaptureCore item for a file listed by the PTP index, once its catalog has it.
+    private func iccFile(named name: String, size: Int64) -> ICCameraFile? {
+        (camera?.mediaFiles ?? []).lazy.compactMap { $0 as? ICCameraFile }
+            .first { $0.name == name && $0.fileSize == size }
     }
 
     private func downloadUSB(_ file: ICCameraFile, name: String) async -> URL? {
