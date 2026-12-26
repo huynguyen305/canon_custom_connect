@@ -53,7 +53,7 @@ final class RAWEditor: ObservableObject {
             }.value
             guard let self else { return }
             self.noise = result
-            if let r = result { DebugLog.note("Noise \(url.lastPathComponent): sigma \(r.sigma), thresholds \(r.thresholds)") }
+            if let r = result { DebugLog.note("Noise \(url.lastPathComponent): sigma \(r.sigma)") }
             self.renderPreview()
         }
     }

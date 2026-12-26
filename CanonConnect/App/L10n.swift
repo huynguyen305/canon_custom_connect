@@ -38,6 +38,19 @@ enum L10n {
     }
 
     static let en: [String: String] = [
+        "Ảnh này gần như không có nhiễu, nên app giữ nguyên ảnh.": "This photo has almost no noise, so the app leaves it as it is.",
+        "Ảnh hiện ở 100%. Kéo để xem vùng khác, chạm vào hình nhỏ ở góc để nhảy tới, giữ nút Trước để so. Bản đã khử nhiễu được lưu thành ảnh mới, ảnh gốc giữ nguyên.": "The photo shows at 100%. Drag to see another area, tap the small picture in the corner to jump there, and hold Before to compare. The denoised version is saved as a new photo; the original stays as it is.",
+        "Trước": "Before",
+        "Thiết lập": "Settings",
+        "Lần dùng gần nhất": "Last used",
+        "Khử nhiễu %@ ảnh": "Denoise %@ photos",
+        "Lần gần nhất: mức %@, giữ chi tiết %@, nhiễu màu %@. App đo nhiễu từng ảnh trước, ảnh gần như sạch được giữ nguyên.": "Last used: strength %@, keep detail %@, color noise %@. The app measures each photo's noise first and leaves nearly clean photos as they are.",
+        "Chưa có thiết lập nào được lưu từ màn Khử nhiễu, nên dùng mức gợi ý theo ISO của từng ảnh. App đo nhiễu từng ảnh trước, ảnh gần như sạch được giữ nguyên.": "No settings have been saved from the Denoise screen yet, so each photo uses the suggested values for its ISO. The app measures each photo's noise first and leaves nearly clean photos as they are.",
+        "Đang khử nhiễu %@/%@…": "Denoising %@/%@…",
+        "Khử nhiễu và lưu vào Ảnh": "Denoise and save to Photos",
+        "Đã lưu %@ ảnh khử nhiễu vào Ảnh. %@ ảnh gần như không có nhiễu nên được bỏ qua.": "Saved %@ denoised photos to Photos. %@ photos had almost no noise and were skipped.",
+        "Đã lưu %@ ảnh khử nhiễu vào Ảnh.": "Saved %@ denoised photos to Photos.",
+        "Đang phân tích ảnh mới %@/%@…": "Analysing new photos %@/%@…",
         "Khuôn mặt rõ nhất": "best faces",
         "Nét nhất": "sharpest",
         "Phơi sáng tốt nhất": "best exposure",

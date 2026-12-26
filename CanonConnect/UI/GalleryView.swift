@@ -41,6 +41,7 @@ struct GalleryView: View {
     private var columns: [GridItem] { GridDensity.columns(gridColumns) }
     @State private var converting: [CapturedItem]?
     @State private var comparing: [CapturedItem]?
+    @State private var batchDenoise: [CapturedItem]?
     @State private var findingSimilar = false
 
     private var days: [Day] {
@@ -162,6 +163,9 @@ struct GalleryView: View {
             .sheet(isPresented: Binding(get: { comparing != nil }, set: { if !$0 { comparing = nil } })) {
                 CompareView(items: comparing ?? []).environmentObject(captures)
             }
+            .sheet(isPresented: Binding(get: { batchDenoise != nil }, set: { if !$0 { batchDenoise = nil } })) {
+                DenoiseBatchView(items: batchDenoise ?? []).environmentObject(captures)
+            }
             .sheet(isPresented: $findingSimilar) {
                 SimilarGroupsView(items: captures.items).environmentObject(captures)
             }
@@ -279,6 +283,10 @@ struct GalleryView: View {
                 if photos.count >= 2 {
                     Button { comparing = photos } label: { Image(systemName: "rectangle.split.1x2") }
                         .accessibilityLabel(tr("So sánh"))
+                }
+                if !photos.isEmpty {
+                    Button { batchDenoise = photos } label: { Image(systemName: "sparkles") }
+                        .accessibilityLabel(tr("Khử nhiễu"))
                 }
                 let raws = chosen.filter { $0.kind == .raw }
                 if !raws.isEmpty {

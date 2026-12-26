@@ -41,6 +41,8 @@ enum SimilarGroups {
     /// Minimum cosine similarity for "near-identical", from the looseness setting.
     static func minSimilarity(_ looseness: Double) -> Float { Float(1 - 0.32 * looseness) }
 
+    /// Groups photos. Each photo's feature print and quality are analysed once and kept in
+    /// `SimilarIndex`, so later scans only analyse new photos, and deleted photos simply drop out.
     static func find(items: [CapturedItem], looseness: Double,
                      progress: @escaping (Int, Int) -> Void) async -> [Group] {
         // A RAW with a JPEG of the same name is the same shot: look at the JPEG only.
@@ -54,38 +56,54 @@ enum SimilarGroups {
             }
         }.sorted { $0.date < $1.date }
 
+        let index = SimilarIndex.shared
+        await index.prune(keeping: Set(items.map(\.id)))
+        let missing = await index.missing(photos.map(\.id))
+        let todo = photos.filter { missing.contains($0.id) }
+        DebugLog.note("Similar: \(photos.count) photos, \(todo.count) new to analyse")
+        progress(0, todo.count)
+        for (i, item) in todo.enumerated() {
+            if Task.isCancelled { break }
+            if let ui = await Thumbnail.image(for: item, maxPixel: 1024), let cg = ui.cgImage,
+               let entry = await Task.detached(priority: .utility, operation: { analyse(cg) }).value {
+                await index.set(item.id, entry, saveEvery: 25)
+            }
+            progress(i + 1, todo.count)
+        }
+        await index.save()
+
         let minSim = minSimilarity(looseness)
         var groups: [Group] = []
         var current: [Scored] = []
         var lastPrint: [Float]?
         var lastDate: Date?
-
         func close() {
             if current.count >= 2 { groups.append(Group(id: current[0].id, members: score(current))) }
             current = []
         }
-
-        for (i, item) in photos.enumerated() {
-            progress(i + 1, photos.count)
-            guard let ui = await Thumbnail.image(for: item, maxPixel: 1024), let cg = ui.cgImage,
-                  let print = await Task.detached(priority: .utility, operation: { featurePrint(cg) }).value else { continue }
-            let quality = await Task.detached(priority: .utility) { measure(cg) }.value
-            let s = Scored(item: item, sharpness: quality.sharpness, exposure: quality.exposure, face: quality.face)
+        for item in photos {
+            guard let e = await index.entry(item.id) else { continue }
+            let print = e.floats
             let near: Bool
             if let lastPrint, let lastDate, item.date.timeIntervalSince(lastDate) <= maxGap {
-                let sim = cosine(print, lastPrint)
-                near = sim >= minSim
-                DebugLog.note("Similar: \(item.name) vs previous = \(String(format: "%.3f", sim)) (need \(String(format: "%.3f", minSim)))")
+                near = cosine(print, lastPrint) >= minSim
             } else {
                 near = false
             }
             if !near { close() }
-            current.append(s)
+            current.append(Scored(item: item, sharpness: e.sharpness, exposure: e.exposure, face: e.face))
             lastPrint = print
             lastDate = item.date
         }
         close()
         return groups
+    }
+
+    private static func analyse(_ cg: CGImage) -> SimilarIndex.Entry? {
+        guard let print = featurePrint(cg) else { return nil }
+        let q = measure(cg)
+        return SimilarIndex.Entry(print: print.withUnsafeBufferPointer { Data(buffer: $0) },
+                                  sharpness: q.sharpness, exposure: q.exposure, face: q.face)
     }
 
     /// Ranks inside a group: sharpness relative to the sharpest, exposure, faces when present.
@@ -157,5 +175,59 @@ enum SimilarGroups {
             face = results.compactMap { $0.faceCaptureQuality.map(Double.init) }.max()
         }
         return (sharpness, exposure, face)
+    }
+}
+
+/// Each photo's feature print and quality scores, kept in Caches between scans.
+actor SimilarIndex {
+    struct Entry: Codable {
+        var print: Data
+        var sharpness: Double
+        var exposure: Double
+        var face: Double?
+        var floats: [Float] {
+            print.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+        }
+    }
+
+    static let shared = SimilarIndex()
+    private var entries: [String: Entry]
+    private var dirty = 0
+    private let url: URL
+
+    init() {
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        url = dir.appendingPathComponent("similar-index.plist")
+        if let data = try? Data(contentsOf: url),
+           let saved = try? PropertyListDecoder().decode([String: Entry].self, from: data) {
+            entries = saved
+        } else {
+            entries = [:]
+        }
+    }
+
+    func entry(_ id: String) -> Entry? { entries[id] }
+
+    func missing(_ ids: [String]) -> Set<String> { Set(ids.filter { entries[$0] == nil }) }
+
+    func set(_ id: String, _ e: Entry, saveEvery: Int) {
+        entries[id] = e
+        dirty += 1
+        if dirty >= saveEvery { save() }
+    }
+
+    /// Forgets photos that are gone, so the file doesn't grow forever.
+    func prune(keeping ids: Set<String>) {
+        let before = entries.count
+        entries = entries.filter { ids.contains($0.key) }
+        if entries.count != before { dirty += 1 }
+    }
+
+    func save() {
+        guard dirty > 0 else { return }
+        let enc = PropertyListEncoder()
+        enc.outputFormat = .binary
+        if let data = try? enc.encode(entries) { try? data.write(to: url, options: .atomic) }
+        dirty = 0
     }
 }

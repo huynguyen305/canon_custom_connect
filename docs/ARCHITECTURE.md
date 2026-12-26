@@ -63,6 +63,10 @@ Mỗi style là một `LookRecipe` gồm các tham số (phơi sáng, tương ph
 
 `CIRAWFilter` (iOS 15+) đọc CR3, chỉnh phơi sáng, nhiệt màu, độ nét, giảm nhiễu trên dữ liệu RAW. Sau đó là các bộ lọc Core Image cho vùng sáng tối, đường cong 5 điểm, bão hoà, vibrance và style. Xem trước ở 1/4 độ phân giải; xuất ra JPEG P3 đầy đủ và lưu vào Ảnh.
 
+Khử nhiễu (`ProDenoise`, `Editing/Denoise.metal`): đo độ nhiễu của chính ảnh bằng phương pháp Immerkær trên 5 vùng, rồi chạy non-local means (patch 3x3, cửa sổ 7x7, h theo nhiễu đo được) cho độ sáng, làm mịn màu có giữ cạnh, và trả lại một phần hạt theo thanh Giữ chi tiết. Ảnh có nhiễu dưới khoảng 1/255 được giữ nguyên. Kernel Metal được build với `-fcikernel` / `-cikernel`.
+
+Ảnh giống nhau (`SimilarGroups`, `SimilarIndex`): Vision feature print và điểm chất lượng của từng ảnh lưu ở Caches/similar-index.plist, lần quét sau chỉ phân tích ảnh mới.
+
 ### Kiểm thử
 
 `Packages/EOSCore` chứa toàn bộ phần logic không phụ thuộc phần cứng và có unit test chạy trên CI. Phần còn lại (ImageCaptureCore, live view, AVAssetWriter) cần máy ảnh và iPhone thật.

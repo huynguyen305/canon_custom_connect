@@ -229,7 +229,7 @@ struct SimilarGroupsView: View {
                 } else {
                     VStack(spacing: 12) {
                         ProgressView(value: Double(progress.0), total: Double(max(progress.1, 1)))
-                        Text(tr("Đang so ảnh %@/%@…", "\(progress.0)", "\(progress.1)")).font(.caption)
+                        Text(tr("Đang phân tích ảnh mới %@/%@…", "\(progress.0)", "\(progress.1)")).font(.caption)
                     }
                     .padding()
                 }
@@ -238,7 +238,7 @@ struct SimilarGroupsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button(tr("Xong")) { dismiss() } }
             .task { await run() }
-            .sheet(isPresented: Binding(get: { comparing != nil }, set: { if !$0 { comparing = nil } })) {
+            .sheet(isPresented: Binding(get: { comparing != nil }, set: { if !$0 { comparing = nil; dropDeleted() } })) {
                 CompareView(items: comparing ?? []).environmentObject(captures)
             }
             .confirmationDialog(tr("Giữ ảnh tốt nhất?"), isPresented: Binding(get: { keepBestOf != nil }, set: { if !$0 { keepBestOf = nil } }),
@@ -248,8 +248,7 @@ struct SimilarGroupsView: View {
                     keepBestOf = nil
                     Task {
                         await captures.deleteItems(ids)
-                        groups = nil
-                        await run()
+                        dropDeleted()
                     }
                 }
                 Button(tr("Huỷ"), role: .cancel) { keepBestOf = nil }
@@ -261,6 +260,17 @@ struct SimilarGroupsView: View {
 
     private var doomed: [CapturedItem] {
         (keepBestOf ?? []).flatMap { g in g.members.filter { $0.id != g.best?.id }.map(\.item) }
+    }
+
+    /// Takes deleted photos out of the groups without scanning again.
+    private func dropDeleted() {
+        guard let current = groups else { return }
+        let alive = Set(captures.items.map(\.id))
+        groups = current.compactMap { g in
+            var g = g
+            g.members = g.members.filter { alive.contains($0.id) }
+            return g.members.count >= 2 ? g : nil
+        }
     }
 
     private func run() async {

@@ -265,42 +265,42 @@ struct PhotoInfoView: View {
 
 // MARK: - Denoise
 
-/// Denoise for JPEG and HEIF photos. Shows a 100% crop from the middle so noise can be judged;
-/// hold the picture to see it before. Saves a new copy ("_DN") to Photos.
+/// Denoise for JPEG and HEIF photos. Shows the photo at 100%, which can be dragged around (or
+/// moved with the small navigator) while the visible area is filtered live; hold Before to
+/// compare. Saves a new copy ("_DN") to Photos.
 struct DenoiseView: View {
     let url: URL
     let iso: Int?
     @EnvironmentObject var captures: CaptureCoordinator
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.displayScale) private var displayScale
 
     @State private var strength: Float = 0.5
-    @State private var detail: Float = 0.6
+    @State private var detail: Float = 0.5
     @State private var color: Float = 0.4
     @State private var noise: NoiseAnalysis?
     @State private var measured = false
+    @State private var source: CIImage?
+    @State private var navigator: UIImage?
+    /// Centre of the view in image pixels (Core Image coordinates, y up).
+    @State private var center: CGPoint = .zero
+    @State private var dragStart: CGPoint?
+    @State private var viewSize: CGSize = .zero
     @State private var before: UIImage?
     @State private var after: UIImage?
+    @State private var shownRect: CGRect = .zero
     @State private var holding = false
+    @State private var rendering = false
+    @State private var pending = false
     @State private var saving = false
     @State private var message: String?
-    @State private var renderTask: Task<Void, Never>?
     private let context = CIContext(options: [.cacheIntermediates: false])
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                ZStack(alignment: .topLeading) {
-                    Color.black
-                    if let img = holding ? before : (after ?? before) {
-                        Image(uiImage: img).resizable().scaledToFit()
-                    } else {
-                        ProgressView().tint(.white)
-                    }
-                    Text(holding ? tr("TRƯỚC") : tr("SAU · 100%"))
-                        .font(.caption2.bold()).padding(4).background(.black.opacity(0.6)).foregroundStyle(.white).padding(8)
-                }
-                .frame(maxHeight: 360)
-                .onLongPressGesture(minimumDuration: 0.1, pressing: { holding = $0 }, perform: {})
+                preview
+                    .frame(height: 380)
                 Form {
                     Section {
                         slider(tr("Mức khử nhiễu"), $strength)
@@ -316,10 +316,14 @@ struct DenoiseView: View {
                             Button(tr("Gợi ý theo ISO")) { applyPreset() }.buttonStyle(.borderless)
                         }
                         .font(.caption).foregroundStyle(.secondary)
+                        if noise?.isClean == true {
+                            Text(tr("Ảnh này gần như không có nhiễu, nên app giữ nguyên ảnh."))
+                                .font(.caption).foregroundStyle(.orange)
+                        }
                     } header: {
                         Text(iso.map { "ISO \($0)" } ?? "")
                     } footer: {
-                        Text(tr("Xem ở 100% một vùng giữa ảnh. Giữ ngón tay trên ảnh để so với bản trước. Bản đã khử nhiễu được lưu thành ảnh mới, ảnh gốc giữ nguyên."))
+                        Text(tr("Ảnh hiện ở 100%. Kéo để xem vùng khác, chạm vào hình nhỏ ở góc để nhảy tới, giữ nút Trước để so. Bản đã khử nhiễu được lưu thành ảnh mới, ảnh gốc giữ nguyên."))
                     }
                     Section {
                         Button {
@@ -327,7 +331,7 @@ struct DenoiseView: View {
                         } label: {
                             Label(tr("Lưu bản đã khử nhiễu vào Ảnh"), systemImage: "square.and.arrow.down")
                         }
-                        .disabled(saving)
+                        .disabled(saving || source == nil)
                         if saving { ProgressView() }
                         if let message { Text(message).font(.caption) }
                     }
@@ -337,73 +341,185 @@ struct DenoiseView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button(tr("Xong")) { dismiss() } }
         }
-        .onAppear {
-            applyPreset()
-            measure()
-        }
+        .task { await load() }
         .onChange(of: strength) { _ in render() }
         .onChange(of: detail) { _ in render() }
         .onChange(of: color) { _ in render() }
     }
 
-    /// Starting values for this photo's ISO; the measured noise then sets the actual thresholds.
-    private func applyPreset() {
-        let p = DenoisePreset.forISO(iso ?? 6400)
-        strength = max(0.3, p.strength)
-        detail = p.detail
-        color = p.color
-        render()
-    }
+    // MARK: Preview
 
-    private func measure() {
-        let url = url, ctx = context
-        Task {
-            let result = await Task.detached(priority: .userInitiated) { () -> NoiseAnalysis? in
-                guard let full = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { return nil }
-                return NoiseAnalysis.analyze(full, context: ctx)
-            }.value
-            noise = result
-            measured = true
-            if let r = result { DebugLog.note("Noise \(url.lastPathComponent): sigma \(r.sigma), thresholds \(r.thresholds)") }
-            render()
+    private var preview: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .topLeading) {
+                Color.black
+                if let img = holding ? before : (after ?? before) {
+                    let view = viewRect
+                    Image(uiImage: img)
+                        .resizable()
+                        .frame(width: shownRect.width / displayScale, height: shownRect.height / displayScale)
+                        .offset(x: (shownRect.minX - view.minX) / displayScale,
+                                y: (view.maxY - shownRect.maxY) / displayScale)
+                } else {
+                    ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 2)
+                .onChanged { v in
+                    let start = dragStart ?? center
+                    if dragStart == nil { dragStart = center }
+                    move(to: CGPoint(x: start.x - v.translation.width * displayScale,
+                                     y: start.y + v.translation.height * displayScale))
+                }
+                .onEnded { _ in dragStart = nil })
+            .overlay(alignment: .topLeading) {
+                HStack(spacing: 6) {
+                    Text(holding ? tr("TRƯỚC") : tr("SAU · 100%"))
+                    if rendering { ProgressView().controlSize(.mini).tint(.white) }
+                }
+                .font(.caption2.bold()).padding(4).background(.black.opacity(0.6)).foregroundStyle(.white).padding(8)
+            }
+            .overlay(alignment: .topTrailing) { navigatorView.padding(8) }
+            .overlay(alignment: .bottomTrailing) {
+                Text(tr("Trước"))
+                    .font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(holding ? Color.accentColor : Color.black.opacity(0.6), in: Capsule())
+                    .foregroundStyle(.white)
+                    .padding(8)
+                    .onLongPressGesture(minimumDuration: 0, maximumDistance: 40, pressing: { holding = $0 }, perform: {})
+            }
+            .onAppear { setViewSize(geo.size) }
+            .onChange(of: geo.size) { setViewSize($0) }
         }
     }
 
-    private func crop() -> CIImage? {
-        guard let full = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { return nil }
-        let side: CGFloat = min(1200, min(full.extent.width, full.extent.height))
-        let rect = CGRect(x: full.extent.midX - side / 2, y: full.extent.midY - side / 2, width: side, height: side)
-        let c = full.cropped(to: rect)
-        return c.transformed(by: CGAffineTransform(translationX: -rect.minX, y: -rect.minY))
+    @ViewBuilder
+    private var navigatorView: some View {
+        if let navigator, let src = source {
+            let e = src.extent
+            let w: CGFloat = 96
+            let h = w * e.height / max(e.width, 1)
+            let v = viewRect.intersection(e)
+            ZStack(alignment: .topLeading) {
+                Image(uiImage: navigator).resizable().frame(width: w, height: h)
+                Rectangle().stroke(Color.white, lineWidth: 1.5)
+                    .frame(width: max(4, v.width / e.width * w), height: max(4, v.height / e.height * h))
+                    .offset(x: (v.minX - e.minX) / e.width * w, y: (e.maxY - v.maxY) / e.height * h)
+            }
+            .frame(width: w, height: h)
+            .border(Color.white.opacity(0.5), width: 0.5)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { g in
+                move(to: CGPoint(x: e.minX + g.location.x / w * e.width,
+                                 y: e.maxY - g.location.y / h * e.height))
+            })
+        }
     }
 
+    /// The image area the preview shows at 100% (one image pixel per screen pixel).
+    private var viewRect: CGRect {
+        let w = viewSize.width * displayScale, h = viewSize.height * displayScale
+        guard let e = source?.extent else { return CGRect(x: 0, y: 0, width: w, height: h) }
+        func axis(_ c: CGFloat, _ size: CGFloat, _ lo: CGFloat, _ len: CGFloat) -> CGFloat {
+            if len <= size { return lo - (size - len) / 2 }
+            return min(max(c - size / 2, lo), lo + len - size)
+        }
+        return CGRect(x: axis(center.x, w, e.minX, e.width), y: axis(center.y, h, e.minY, e.height), width: w, height: h).integral
+    }
+
+    private func setViewSize(_ s: CGSize) {
+        guard s != viewSize, s.width > 0 else { return }
+        viewSize = s
+        render()
+    }
+
+    private func move(to p: CGPoint) {
+        guard let e = source?.extent else { return }
+        center = CGPoint(x: min(max(p.x, e.minX), e.maxX), y: min(max(p.y, e.minY), e.maxY))
+        render()
+    }
+
+    // MARK: Work
+
+    private func load() async {
+        applyPresetValues()
+        let url = url, ctx = context
+        // Decoded once and kept in memory, so panning only has to filter the visible area.
+        let loaded = await Task.detached(priority: .userInitiated) { () -> (CIImage, UIImage?)? in
+            guard let file = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { return nil }
+            let e = file.extent
+            guard let cg = ctx.createCGImage(file, from: e) else { return nil }
+            let img = CIImage(cgImage: cg).transformed(by: CGAffineTransform(translationX: e.minX, y: e.minY))
+            let k = 240 / max(e.width, e.height)
+            let small = ctx.createCGImage(img.transformed(by: CGAffineTransform(scaleX: k, y: k)),
+                                          from: img.extent.applying(CGAffineTransform(scaleX: k, y: k)).integral)
+            return (img, small.map(UIImage.init))
+        }.value
+        guard let loaded else {
+            message = tr("Không đọc được ảnh này.")
+            return
+        }
+        let (img, thumb) = loaded
+        source = img
+        navigator = thumb
+        center = CGPoint(x: img.extent.midX, y: img.extent.midY)
+        render()
+        let result = await Task.detached(priority: .userInitiated) { NoiseAnalysis.analyze(img, context: ctx) }.value
+        noise = result
+        measured = true
+        if let r = result { DebugLog.note("Noise \(url.lastPathComponent): sigma \(r.sigma)") }
+        render()
+    }
+
+    private func applyPresetValues() {
+        let p = DenoisePreset.forISO(iso ?? 6400)
+        strength = p.strength
+        detail = p.detail
+        color = p.color
+    }
+
+    /// Starting values for this photo's ISO; the measured noise sets how hard the filter works.
+    private func applyPreset() {
+        applyPresetValues()
+        render()
+    }
+
+    /// Renders the visible area. While a render runs, newer requests collapse into one that
+    /// starts as soon as it ends, so dragging and sliders stay responsive.
     private func render() {
-        renderTask?.cancel()
-        let s = strength, d = detail, col = color, n = noise, iso = iso ?? 6400, url = url
-        renderTask = Task {
-            try? await Task.sleep(nanoseconds: 80_000_000)
-            guard !Task.isCancelled, let c = crop() else { return }
-            let ctx = context
+        guard let src = source, viewSize.width > 0 else { return }
+        if rendering { pending = true; return }
+        rendering = true
+        pending = false
+        let rect = viewRect.intersection(src.extent)
+        guard !rect.isEmpty else { rendering = false; return }
+        let s = strength, d = detail, col = color, n = noise, iso = iso ?? 6400, ctx = context
+        Task {
             let (b, a) = await Task.detached(priority: .userInitiated) { () -> (UIImage?, UIImage?) in
-                let out = ProDenoise.apply(c, iso: iso, strength: s, detail: d, color: col, analysis: n)
-                let bi = ctx.createCGImage(c, from: c.extent).map(UIImage.init)
-                let ai = ctx.createCGImage(out, from: out.extent).map(UIImage.init)
+                let out = ProDenoise.apply(src, iso: iso, strength: s, detail: d, color: col, analysis: n)
+                let bi = ctx.createCGImage(src, from: rect).map(UIImage.init)
+                let ai = ctx.createCGImage(out, from: rect).map(UIImage.init)
                 return (bi, ai)
             }.value
-            _ = url
-            guard !Task.isCancelled else { return }
             before = b
             after = a
+            shownRect = rect
+            rendering = false
+            if pending { render() }
         }
     }
 
     private func save() {
+        guard let src = source else { return }
         saving = true
+        DenoisePreset(strength: strength, detail: detail, color: color).remember()
         let s = strength, d = detail, col = color, n = noise, iso = iso ?? 6400, url = url, ctx = context
         Task {
             let data: Data? = await Task.detached(priority: .userInitiated) {
-                guard let full = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { return nil }
-                let out = ProDenoise.apply(full, iso: iso, strength: s, detail: d, color: col, analysis: n)
+                let out = ProDenoise.apply(src, iso: iso, strength: s, detail: d, color: col, analysis: n)
                 return RAWDeveloper.jpegData(out, context: ctx, heif: false, quality: 0.95, maxPixel: nil)
             }.value
             if let data {
@@ -429,6 +545,118 @@ struct DenoiseView: View {
                 Text(String(format: "%.0f%%", value.wrappedValue * 100)).font(.caption.monospacedDigit())
             }
             Slider(value: value, in: 0...1)
+        }
+    }
+}
+
+// MARK: - Batch denoise
+
+/// Denoises several photos at once. Each photo is measured first, so the same settings work
+/// on clean and noisy photos alike. Recommended: the starting values for each photo's ISO.
+/// Last used: the settings last saved from the denoise screen.
+struct DenoiseBatchView: View {
+    let items: [CapturedItem]
+    @EnvironmentObject var captures: CaptureCoordinator
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var useLast = false
+    @State private var progress: (done: Int, total: Int)?
+    @State private var result: String?
+    @State private var task: Task<Void, Never>?
+
+    private let last = DenoisePreset.lastUsed
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker(tr("Thiết lập"), selection: $useLast) {
+                        Text(tr("Gợi ý theo ISO")).tag(false)
+                        Text(tr("Lần dùng gần nhất")).tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(last == nil)
+                } header: {
+                    Text(tr("Khử nhiễu %@ ảnh", "\(items.count)"))
+                } footer: {
+                    if let last {
+                        Text(tr("Lần gần nhất: mức %@, giữ chi tiết %@, nhiễu màu %@. App đo nhiễu từng ảnh trước, ảnh gần như sạch được giữ nguyên.",
+                                pct(last.strength), pct(last.detail), pct(last.color)))
+                    } else {
+                        Text(tr("Chưa có thiết lập nào được lưu từ màn Khử nhiễu, nên dùng mức gợi ý theo ISO của từng ảnh. App đo nhiễu từng ảnh trước, ảnh gần như sạch được giữ nguyên."))
+                    }
+                }
+                Section {
+                    if let p = progress {
+                        ProgressView(value: Double(p.done), total: Double(max(p.total, 1))) {
+                            Text(tr("Đang khử nhiễu %@/%@…", "\(p.done)", "\(p.total)"))
+                        }
+                        Button(tr("Dừng"), role: .destructive) { task?.cancel() }
+                    } else {
+                        Button { start() } label: {
+                            Label(tr("Khử nhiễu và lưu vào Ảnh"), systemImage: "sparkles")
+                        }
+                    }
+                    if let result { Text(result).font(.caption) }
+                }
+            }
+            .navigationTitle(tr("Khử nhiễu"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button(tr("Xong")) { task?.cancel(); dismiss() } }
+        }
+    }
+
+    private func pct(_ v: Float) -> String { String(format: "%.0f%%", v * 100) }
+
+    private func start() {
+        // A RAW whose JPEG twin is also selected is the same shot: denoise the JPEG only.
+        let jpegBases = Set(items.filter { $0.kind != .raw }.map { ($0.name as NSString).deletingPathExtension })
+        let list = items.filter { $0.kind != .raw || !jpegBases.contains(($0.name as NSString).deletingPathExtension) }
+        let chosen = useLast ? last : nil
+        result = nil
+        progress = (0, list.count)
+        task = Task {
+            let context = CIContext(options: [.cacheIntermediates: false])
+            var ok = 0, clean = 0
+            for (i, item) in list.enumerated() {
+                if Task.isCancelled { break }
+                guard let url = await captures.ensureLocal(item) else { continue }
+                let iso = PhotoMeta.iso(of: url)
+                let p = chosen ?? DenoisePreset.forISO(iso ?? 6400)
+                let isRaw = item.kind == .raw
+                let outcome: (Data?, Bool) = await Task.detached(priority: .userInitiated) { () -> (Data?, Bool) in
+                    autoreleasepool { () -> (Data?, Bool) in
+                        if isRaw {
+                            var a = RAWAdjustments()
+                            a.denoise = p.strength
+                            a.denoiseDetail = p.detail
+                            a.denoiseColor = p.color
+                            a.luminanceNR = 0
+                            a.colorNR = 0.1
+                            let n = RAWDeveloper.measureNoise(url: url, a, context: context)
+                            guard let img = RAWDeveloper.develop(url: url, a, scale: 1, iso: iso, style: nil, noise: n) else { return (nil, false) }
+                            return (RAWDeveloper.jpegData(img, context: context, heif: false, quality: 0.95, maxPixel: nil), n?.isClean == true)
+                        }
+                        guard let img = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { return (nil, false) }
+                        let n = NoiseAnalysis.analyze(img, context: context)
+                        if n?.isClean == true { return (nil, true) }
+                        let out = ProDenoise.apply(img, iso: iso ?? 6400, strength: p.strength, detail: p.detail, color: p.color, analysis: n)
+                        return (RAWDeveloper.jpegData(out, context: context, heif: false, quality: 0.95, maxPixel: nil), false)
+                    }
+                }.value
+                if outcome.1 && !isRaw { clean += 1 }
+                if let data = outcome.0 {
+                    let name = url.deletingPathExtension().lastPathComponent + "_DN.jpg"
+                    if (try? await captures.addExported(data: data, name: name, sourceDate: CaptureCoordinator.exifDate(url))) != nil {
+                        ok += 1
+                    }
+                }
+                progress = (i + 1, list.count)
+            }
+            progress = nil
+            result = clean > 0
+                ? tr("Đã lưu %@ ảnh khử nhiễu vào Ảnh. %@ ảnh gần như không có nhiễu nên được bỏ qua.", "\(ok)", "\(clean)")
+                : tr("Đã lưu %@ ảnh khử nhiễu vào Ảnh.", "\(ok)")
         }
     }
 }
