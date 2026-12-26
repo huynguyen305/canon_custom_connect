@@ -307,13 +307,18 @@ final class CaptureCoordinator: ObservableObject {
     /// Makes sure the item's file exists on disk (copies it back from Photos if needed).
     func ensureLocal(_ item: CapturedItem) async -> URL? {
         if let running = exports[item.url] { return await running.value ? item.url : nil }
-        if item.hasLocalFile { return item.url }
+        if item.hasLocalFile {
+            Self.touch(item.url)
+            return item.url
+        }
         guard let id = item.assetID else { return nil }
         let url = item.url, kind = item.kind
         let copy = Task { await PhotosLibrary.export(id, kind: kind, to: url) }
         exports[url] = copy
         let ok = await copy.value
         exports[url] = nil
+        if ok { Self.touch(url) }
+        DebugLog.note("Copied \(item.name) from Photos: \(ok ? "ok" : "failed"), on disk \(item.hasLocalFile)")
         guard ok else {
             lastMessage = tr("Không đọc được %@ từ Ảnh.", "\(item.name)")
             return nil
@@ -427,6 +432,15 @@ final class CaptureCoordinator: ObservableObject {
     }
 
     /// Keeps the Photos copy cache under its limit, newest files first.
+    /// Marks a cached copy as just used. A copy from Photos keeps the photo's own old date,
+    /// which made the cache treat a file copied a second ago as the oldest one.
+    nonisolated static func touch(_ url: URL) {
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
+    }
+
+    /// Trims the cache to its limit, oldest use first. Files used in the last 15 minutes are
+    /// never removed (a photo open in an editor still needs its file). Files are compared by
+    /// name: the folder listing spells the path differently (/private/var...) from our URLs.
     nonisolated static func pruneCache(keeping keep: URL? = nil) {
         let fm = FileManager.default
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey]
@@ -435,11 +449,15 @@ final class CaptureCoordinator: ObservableObject {
             guard let v = try? url.resourceValues(forKeys: keys) else { return nil }
             return (url, v.contentModificationDate ?? .distantPast, v.fileSize ?? 0)
         }.sorted { $0.1 > $1.1 }
+        let recent = Date().addingTimeInterval(-15 * 60)
         var total = 0
-        for (url, _, size) in sorted {
+        var removed = 0
+        for (url, date, size) in sorted {
             total += size
-            if total > cacheLimit && url != keep { try? fm.removeItem(at: url) }
+            guard total > cacheLimit, url.lastPathComponent != keep?.lastPathComponent, date < recent else { continue }
+            if (try? fm.removeItem(at: url)) != nil { removed += 1 }
         }
+        if removed > 0 { DebugLog.note("Photos cache: removed \(removed) old copies") }
     }
 
     /// Space the app's own copies use (files not in Photos, plus the cache).

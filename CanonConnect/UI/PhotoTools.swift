@@ -272,6 +272,8 @@ struct PhotoInfoView: View {
 struct DenoiseView: View {
     let url: URL
     let iso: Int?
+    /// The photo in the library, so a missing file can be copied from Photos again.
+    var item: CapturedItem? = nil
     @EnvironmentObject var captures: CaptureCoordinator
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var displayScale
@@ -459,7 +461,9 @@ struct DenoiseView: View {
             loaded = await Task.detached(priority: .userInitiated) { Self.decode(url, context: ctx) }.value
             if loaded != nil { break }
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -1
-            DebugLog.note("Denoise: can't decode \(url.lastPathComponent) (try \(attempt), exists \(FileManager.default.fileExists(atPath: url.path)), \(size) bytes)")
+            let exists = FileManager.default.fileExists(atPath: url.path)
+            DebugLog.note("Denoise: can't decode \(url.lastPathComponent) (try \(attempt), exists \(exists), \(size) bytes)")
+            if !exists, let item { _ = await captures.ensureLocal(item) }
             try? await Task.sleep(nanoseconds: 700_000_000)
         }
         guard let loaded else {

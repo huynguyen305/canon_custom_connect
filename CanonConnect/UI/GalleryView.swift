@@ -331,7 +331,7 @@ struct PhoneViewer: View {
     @State private var busy = false
     @State private var zoomed = false
     @State private var info: CapturedItem?
-    @State private var denoising: (url: URL, iso: Int?)?
+    @State private var denoising: (url: URL, iso: Int?, item: CapturedItem)?
     @State private var currentISO: Int?
     @State private var exifLine: String?
     @AppStorage(ExifDisplay.viewerKey) private var showExif = true
@@ -374,7 +374,7 @@ struct PhoneViewer: View {
             }
         }
         .sheet(isPresented: Binding(get: { denoising != nil }, set: { if !$0 { denoising = nil } })) {
-            if let d = denoising { DenoiseView(url: d.url, iso: d.iso).environmentObject(captures) }
+            if let d = denoising { DenoiseView(url: d.url, iso: d.iso, item: d.item).environmentObject(captures) }
         }
         .task(id: current) { await readISO() }
         .fullScreenCover(item: $editing) { i in
@@ -447,7 +447,7 @@ struct PhoneViewer: View {
                     Button {
                         Task {
                             busy = true
-                            if let url = await captures.ensureLocal(item) { denoising = (url, PhotoMeta.iso(of: url)) }
+                            if let url = await captures.ensureLocal(item) { denoising = (url, PhotoMeta.iso(of: url), item) }
                             busy = false
                         }
                     } label: {
