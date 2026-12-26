@@ -162,7 +162,7 @@ enum RAWDeveloper {
         guard let stats = LumaStats.measure(image, context: context) else { return a }
         let median = max(stats.median, 0.01)
         let ev = log2(pow(0.45, 2.2) / pow(median, 2.2))
-        a.exposure = max(-2.5, min(2.5, base.exposure + ev))
+        a.exposure = max(-2.5, min(2.5, base.exposure + Float(ev)))
         a.highlights = stats.high > 0.97 ? -0.6 : -0.2
         a.shadows = stats.low < 0.04 ? 0.35 : 0.1
         a.whites = stats.high < 0.85 ? 0.3 : 0
