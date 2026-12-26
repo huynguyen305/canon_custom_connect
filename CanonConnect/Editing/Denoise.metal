@@ -52,6 +52,47 @@ float4 nlmDenoise(sampler src, float h2, float sigma2, destination dest) {
     return float4(acc / wsum, center.a);
 }
 
+/// Second step, as in BM3D: the first result serves as a clean guide for finding similar
+/// patches (noise no longer hides texture), and the original pixels are averaged with those
+/// weights over a wider 11x11 window. Removes much more noise than one pass while keeping texture.
+float4 nlmGuided(sampler noisy, sampler guide, float h2, float sigma2, destination dest) {
+    float2 p = dest.coord();
+    float cp[9];
+    int i = 0;
+    for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+            cp[i++] = dot(guide.sample(guide.transform(p + float2(x, y))).rgb, kLuma);
+        }
+    }
+    float4 center = noisy.sample(noisy.transform(p));
+    float3 acc = float3(0.0);
+    float wsum = 0.0;
+    float wmax = 0.0;
+    for (int dy = -5; dy <= 5; dy++) {
+        for (int dx = -5; dx <= 5; dx++) {
+            if (dx == 0 && dy == 0) { continue; }
+            float2 q = p + float2(dx, dy);
+            float d2 = 0.0;
+            int j = 0;
+            for (int y = -1; y <= 1; y++) {
+                for (int x = -1; x <= 1; x++) {
+                    float v = dot(guide.sample(guide.transform(q + float2(x, y))).rgb, kLuma) - cp[j++];
+                    d2 += v * v;
+                }
+            }
+            d2 *= (1.0 / 9.0);
+            float w = exp(-max(d2 - 2.0 * sigma2, 0.0) / h2);
+            wmax = max(wmax, w);
+            acc += w * noisy.sample(noisy.transform(q)).rgb;
+            wsum += w;
+        }
+    }
+    float wc = wmax > 0.0 ? wmax : 1.0;
+    acc += wc * center.rgb;
+    wsum += wc;
+    return float4(acc / wsum, center.a);
+}
+
 /// Colour noise: averages the colour (not the brightness) over a wide area, but only across
 /// pixels of similar brightness, so colours don't bleed over edges.
 float4 chromaSmooth(sampler src, float radius, float lumaSigma2, destination dest) {
