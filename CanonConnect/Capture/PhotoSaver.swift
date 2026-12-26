@@ -16,11 +16,46 @@ enum PhotoSaver {
         return add == .authorized || add == .limited
     }
 
-    private final class IDBox: @unchecked Sendable { var id: String? }
+    private final class IDBox: @unchecked Sendable { var id: String?; var albumID: String? }
+
+    /// Settings: also put saved photos in an album of their own. iOS has no way for apps to
+    /// save to the iCloud Shared Library (everything an app saves goes to the personal
+    /// library), so the album is the way to move a batch there: open it in Photos, select all,
+    /// then Move to Shared Library.
+    static let albumKey = "importAlbumEnabled"
+    static let albumName = "Canon Connect"
+    private static let albumIDKey = "importAlbumID"
+
+    static var albumEnabled: Bool { UserDefaults.standard.bool(forKey: albumKey) }
+
+    /// The app's album, found by its saved id or its name. Needs read access; nil otherwise.
+    private static func existingAlbum() -> PHAssetCollection? {
+        guard PhotosLibrary.canRead else { return nil }
+        if let id = UserDefaults.standard.string(forKey: albumIDKey),
+           let found = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [id], options: nil).firstObject {
+            return found
+        }
+        let opts = PHFetchOptions()
+        opts.predicate = NSPredicate(format: "title == %@", albumName)
+        return PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: opts).firstObject
+    }
+
+    /// Adds the new asset to the album inside the same change block (creating the album once).
+    private static func addToAlbum(_ placeholder: PHObjectPlaceholder?, existing: PHAssetCollection?, box: IDBox) {
+        guard albumEnabled, PhotosLibrary.canRead, let placeholder else { return }
+        if let existing {
+            PHAssetCollectionChangeRequest(for: existing)?.addAssets([placeholder] as NSArray)
+        } else {
+            let create = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: albumName)
+            create.addAssets([placeholder] as NSArray)
+            box.albumID = create.placeholderForCreatedAssetCollection.localIdentifier
+        }
+    }
 
     @discardableResult
     static func savePhoto(data: Data, uti: String?, creationDate: Date? = nil, fileName: String? = nil) async throws -> String? {
         let box = IDBox()
+        let album = albumEnabled ? existingAlbum() : nil
         try await PHPhotoLibrary.shared().performChanges {
             let req = PHAssetCreationRequest.forAsset()
             if let creationDate { req.creationDate = creationDate }
@@ -29,20 +64,25 @@ enum PhotoSaver {
             opts.originalFilename = fileName
             req.addResource(with: .photo, data: data, options: opts)
             box.id = req.placeholderForCreatedAsset?.localIdentifier
+            addToAlbum(req.placeholderForCreatedAsset, existing: album, box: box)
         }
+        if let a = box.albumID { UserDefaults.standard.set(a, forKey: albumIDKey) }
         return box.id
     }
 
     @discardableResult
     static func saveVideo(at url: URL) async throws -> String? {
         let box = IDBox()
+        let album = albumEnabled ? existingAlbum() : nil
         try await PHPhotoLibrary.shared().performChanges {
             let req = PHAssetCreationRequest.forAsset()
             let opts = PHAssetResourceCreationOptions()
             opts.originalFilename = url.lastPathComponent
             req.addResource(with: .video, fileURL: url, options: opts)
             box.id = req.placeholderForCreatedAsset?.localIdentifier
+            addToAlbum(req.placeholderForCreatedAsset, existing: album, box: box)
         }
+        if let a = box.albumID { UserDefaults.standard.set(a, forKey: albumIDKey) }
         return box.id
     }
 

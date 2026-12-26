@@ -55,6 +55,31 @@ final class CardBrowser: ObservableObject {
     @Published private(set) var thumbnails: [String: UIImage] = [:]
     @Published private(set) var downloading: Set<String> = []
     @Published private(set) var imported: Set<String> = []
+    /// Card files imported before, kept between sessions: "name|size". The size tells two
+    /// files with the same name apart (Canon restarts numbering after 9999 and on new cards).
+    @Published private(set) var ledger: Set<String> = CardBrowser.loadLedger()
+
+    static func ledgerKey(_ e: Entry) -> String { "\(e.name)|\(e.size)" }
+
+    /// Whether this card file was imported to the phone before (in any session).
+    func wasImported(_ e: Entry) -> Bool { ledger.contains(Self.ledgerKey(e)) || imported.contains(e.name) }
+
+    private static var ledgerURL: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("card-imports.json")
+    }
+
+    private static func loadLedger() -> Set<String> {
+        guard let data = try? Data(contentsOf: ledgerURL), let list = try? JSONDecoder().decode([String].self, from: data) else { return [] }
+        return Set(list)
+    }
+
+    private func remember(_ e: Entry) {
+        imported.insert(e.name)
+        ledger.insert(Self.ledgerKey(e))
+        if let data = try? JSONEncoder().encode(Array(ledger)) { try? data.write(to: Self.ledgerURL, options: .atomic) }
+    }
     @Published var selected: Set<String> = []
     @Published var filter: Filter = .all
     @Published var message: String?
@@ -522,7 +547,7 @@ final class CardBrowser: ObservableObject {
                 guard let self else { return }
                 if let url = await self.downloadAsync(entry, small: small) {
                     await completion(url)
-                    self.imported.insert(entry.name)
+                    self.remember(entry)
                     self.selected.remove(entry.id)
                 } else {
                     failures += 1
@@ -546,7 +571,7 @@ final class CardBrowser: ObservableObject {
         Task {
             if let url = await downloadAsync(entry, small: small) {
                 await completion(url)
-                imported.insert(entry.name)
+                remember(entry)
             }
         }
     }

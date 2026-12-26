@@ -55,7 +55,9 @@ struct PhotosLink: Codable, Hashable {
 /// remembers the Photos id, drops its own copy and reads the photo back from Photos.
 @MainActor
 final class CaptureCoordinator: ObservableObject {
-    @Published private(set) var items: [CapturedItem] = []
+    @Published private(set) var items: [CapturedItem] = [] { didSet { nameIndex = nil } }
+    /// Lower-cased file name (smaller copies folded to the original's stem) to capture dates.
+    private var nameIndex: [String: [Date]]?
     @Published private(set) var pending = 0
     @Published var saveToPhotos = true
     /// Last transfer message. Clears itself after 4 s so it never covers live view for long.
@@ -303,6 +305,31 @@ final class CaptureCoordinator: ObservableObject {
     /// Copies from Photos that are still being written, so a second caller waits for the same
     /// copy instead of reading a half-written file or starting another copy over it.
     private var exports: [URL: Task<Bool, Never>] = [:]
+
+    /// Whether the library already holds this camera file: same name (or a smaller copy of it,
+    /// "IMG_0001_3MP.jpg") taken within a few seconds of the same time.
+    func hasImported(name: String, date: Date?) -> Bool {
+        if nameIndex == nil {
+            var idx: [String: [Date]] = [:]
+            for item in items {
+                idx[item.name.lowercased(), default: []].append(item.date)
+                // "IMG_0001_3MP.jpg" is a smaller copy of IMG_0001.JPG or .CR3.
+                let n = item.name.lowercased()
+                if n.hasSuffix("mp.jpg"), let r = n.range(of: "_", options: .backwards) {
+                    idx["small:" + String(n[..<r.lowerBound]), default: []].append(item.date)
+                }
+            }
+            nameIndex = idx
+        }
+        let n = name.lowercased()
+        let base = (n as NSString).deletingPathExtension
+        let ext = (n as NSString).pathExtension
+        var dates = nameIndex?[n] ?? []
+        if ext != "mp4", ext != "mov" { dates += nameIndex?["small:" + base] ?? [] }
+        guard !dates.isEmpty else { return false }
+        guard let date else { return true }
+        return dates.contains { abs($0.timeIntervalSince(date)) < 5 }
+    }
 
     /// Makes sure the item's file exists on disk (copies it back from Photos if needed).
     func ensureLocal(_ item: CapturedItem) async -> URL? {

@@ -11,6 +11,7 @@ struct SettingsView: View {
     @AppStorage(ExifDisplay.viewerKey) private var exifOverlay = true
     @AppStorage(ExifDisplay.thumbsKey) private var exifOnThumbs = false
     @AppStorage(SimilarGroups.thresholdKey) private var similarity = SimilarGroups.defaultThreshold
+    @AppStorage(PhotoSaver.albumKey) private var importAlbum = false
     @State private var usage: StorageCleaner.Usage?
     @State private var cleaning = false
     @State private var cleanMessage: String?
@@ -90,6 +91,15 @@ struct SettingsView: View {
                     }
                 } header: {
                     InfoHeader(title: tr("Ảnh"), info: tr("Áp dụng cho ảnh JPEG mới chụp và ảnh lưu từ thẻ, qua cáp hay Wi-Fi. Ảnh nhỏ lưu nhanh hơn và tốn ít dung lượng hơn; app vẫn giữ thông tin chụp (ngày, ống kính, thông số). RAW và video luôn giữ nguyên. Khi lưu RAW từ thẻ ở cỡ nhỏ, app dùng ảnh xem trước có sẵn trong RAW (khoảng 1,7MP) nên không tải cả tệp. Ở màn Thẻ, nút Lưu nguyên bản vẫn còn."))
+                }
+
+                Section {
+                    LabeledContent(tr("Thư viện"), value: tr("Thư viện cá nhân"))
+                    Toggle(tr("Thêm vào album “%@”", PhotoSaver.albumName), isOn: $importAlbum)
+                } header: {
+                    InfoHeader(title: tr("Lưu vào Ảnh"), info: tr("iOS không cho app lưu thẳng vào Thư viện chia sẻ iCloud: mọi ảnh app lưu đều vào thư viện cá nhân. Bật album để gom ảnh mới vào một chỗ, rồi trong app Ảnh mở album, chọn tất cả và bấm Chuyển sang Thư viện chia sẻ."))
+                } footer: {
+                    Text(tr("Muốn chuyển sang Thư viện chia sẻ: mở album trong app Ảnh, Chọn, chọn tất cả, rồi Chuyển sang Thư viện chia sẻ."))
                 }
 
                 Section {

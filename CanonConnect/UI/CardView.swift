@@ -15,6 +15,8 @@ struct CardView: View {
     /// The photo open in the viewer. Opening a photo downloads nothing.
     @State private var viewing: CardBrowser.Entry?
     @State private var confirmDelete = false
+    /// Import waiting for the user's choice about files imported before (true = smaller copies).
+    @State private var pendingImport: Bool?
 
     @AppStorage(GridDensity.key) private var gridColumns = 4
     @State private var pinchStart: Int?
@@ -191,7 +193,7 @@ struct CardView: View {
                         Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                             .foregroundStyle(isSelected ? Color.accentColor : Color.white)
                             .background(Circle().fill(isSelected ? Color.white : Color.black.opacity(0.3)))
-                    } else if card.imported.contains(entry.name) {
+                    } else if card.wasImported(entry) || captures.hasImported(name: entry.name, date: entry.date) {
                         Image(systemName: "checkmark.circle").foregroundStyle(.green)
                     }
                 }
@@ -232,13 +234,13 @@ struct CardView: View {
                 }
                 Menu {
                     Button {
-                        card.importSelected { url in await captures.importDownloaded(url: url) }
+                        startImport(small: false)
                     } label: {
                         Label(tr("Nguyên bản"), systemImage: "photo")
                     }
                     if SaveSize.current != .full {
                         Button {
-                            card.importSelected(small: true) { url in await captures.importDownloaded(url: url) }
+                            startImport(small: true)
                         } label: {
                             Label(tr("Bản %@ (nhẹ, nhanh hơn)", SaveSize.current.label), systemImage: "photo.badge.arrow.down")
                         }
@@ -248,10 +250,39 @@ struct CardView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(card.selected.isEmpty)
+                .confirmationDialog(tr("%@ / %@ tệp đã nhập trước đây", "\(alreadyImported.count)", "\(card.selected.count)"),
+                                    isPresented: Binding(get: { pendingImport != nil }, set: { if !$0 { pendingImport = nil } }),
+                                    titleVisibility: .visible) {
+                    let small = pendingImport ?? false
+                    if alreadyImported.count < card.selected.count {
+                        Button(tr("Bỏ qua tệp đã nhập (nhập %@ tệp mới)", "\(card.selected.count - alreadyImported.count)")) {
+                            for e in alreadyImported { card.selected.remove(e.id) }
+                            runImport(small: small)
+                        }
+                    }
+                    Button(tr("Nhập lại tất cả")) { runImport(small: small) }
+                    Button(tr("Huỷ"), role: .cancel) {}
+                } message: {
+                    Text(tr("Các tệp có dấu tích xanh đã có trên điện thoại hoặc đã nhập từ thẻ này. Nhập lại sẽ tạo thêm một bản trong Ảnh."))
+                }
             }
             .padding()
             .background(.bar)
         }
+    }
+
+    /// Selected card files that were imported before (recorded, or already in the library).
+    private var alreadyImported: [CardBrowser.Entry] {
+        card.entries.filter { card.selected.contains($0.id) && (card.wasImported($0) || captures.hasImported(name: $0.name, date: $0.date)) }
+    }
+
+    private func startImport(small: Bool) {
+        if alreadyImported.isEmpty { runImport(small: small) } else { pendingImport = small }
+    }
+
+    private func runImport(small: Bool) {
+        pendingImport = nil
+        card.importSelected(small: small) { url in await captures.importDownloaded(url: url) }
     }
 
     static var dayFormatter: DateFormatter {
@@ -361,7 +392,7 @@ struct CardPhotoViewer: View {
     private var bottomBar: some View {
         if let entry {
             let busy = card.downloading.contains(entry.id)
-            let done = card.imported.contains(entry.name)
+            let done = card.wasImported(entry) || captures.hasImported(name: entry.name, date: entry.date)
             HStack {
                 if let i = shown.firstIndex(where: { $0.id == entry.id }) {
                     Text("\(i + 1)/\(shown.count)").font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.7))

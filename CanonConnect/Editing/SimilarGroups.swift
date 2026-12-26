@@ -9,8 +9,8 @@ import EOSCore
 /// - Similarity: an image "feature print" per photo; two photos are compared by the cosine
 ///   similarity of their prints. Only photos taken within a minute of each other are compared.
 /// - Best photo: a score from sharpness (variance of the Laplacian, the usual focus measure),
-///   exposure (clipping and distance of the median from mid-grey) and, when there are faces,
-///   Vision's face capture quality (it accounts for blur, pose, closed eyes and lighting).
+///   lighting (see `lighting(gray:width:height:faces:)`) and, when there are faces, Vision's
+///   face capture quality (it accounts for blur, pose, closed eyes and lighting).
 enum SimilarGroups {
     static let thresholdKey = "similarThreshold"
     /// 0.2 (strict) ... 0.9 (loose).
@@ -21,6 +21,7 @@ enum SimilarGroups {
         let item: CapturedItem
         var id: String { item.id }
         var sharpness: Double
+        /// Lighting quality 0...1.
         var exposure: Double
         var face: Double?
         var score: Double = 0
@@ -30,11 +31,21 @@ enum SimilarGroups {
         let id: String
         var members: [Scored]
         var best: Scored? { members.max { $0.score < $1.score } }
+        var bestLight: Scored? { members.max { $0.exposure < $1.exposure } }
+        var sharpest: Scored? { members.max { $0.sharpness < $1.sharpness } }
         var reason: String {
             guard let b = best else { return "" }
             if let f = b.face, f >= (members.compactMap(\.face).max() ?? 0) { return tr("Khuôn mặt rõ nhất") }
-            if b.sharpness >= (members.map(\.sharpness).max() ?? 0) { return tr("Nét nhất") }
-            return tr("Phơi sáng tốt nhất")
+            if b.id == sharpest?.id { return tr("Nét nhất") }
+            return tr("Ánh sáng đẹp nhất")
+        }
+        /// Short labels for a member: what it does best in this group.
+        func badges(_ m: Scored) -> [String] {
+            var out: [String] = []
+            if m.id == best?.id { out.append(tr("Tốt nhất")) }
+            if m.id == bestLight?.id { out.append(tr("Ánh sáng đẹp nhất")) }
+            if m.id == sharpest?.id { out.append(tr("Nét nhất")) }
+            return out
         }
     }
 
@@ -113,10 +124,58 @@ enum SimilarGroups {
         return members.map { m in
             var m = m
             let sharp = m.sharpness / maxSharp
-            m.score = hasFaces ? 0.45 * sharp + 0.35 * (m.face ?? 0) + 0.2 * m.exposure
-                               : 0.7 * sharp + 0.3 * m.exposure
+            m.score = hasFaces ? 0.4 * sharp + 0.3 * (m.face ?? 0) + 0.3 * m.exposure
+                               : 0.6 * sharp + 0.4 * m.exposure
             return m
         }
+    }
+
+    /// How well lit a photo is, 0...1, from its brightness histogram, as a photographer judges it:
+    /// - Clipping: blown highlights cost most (detail is gone for good), crushed shadows less.
+    /// - Exposure: the median brightness near the middle (about 46% grey in display values).
+    /// - Tonal range: shadows to highlights spread over most of the scale (not flat or murky).
+    /// - Faces: when there are faces, their own brightness counts for half: a well lit face
+    ///   matters more than the background (it should sit around 55%, without clipping).
+    static func lighting(gray: [UInt8], width w: Int, height h: Int, faces: [CGRect]) -> Double {
+        guard w > 0, h > 0, gray.count >= w * h else { return 0.5 }
+        var hist = [Int](repeating: 0, count: 256)
+        for v in gray { hist[Int(v)] += 1 }
+        let total = Double(gray.count)
+        func pct(_ q: Double) -> Double {
+            let target = q * total
+            var acc = 0.0
+            for i in 0..<256 {
+                acc += Double(hist[i])
+                if acc >= target { return Double(i) / 255 }
+            }
+            return 1
+        }
+        let blown = Double(hist[250...].reduce(0, +)) / total
+        let crushed = Double(hist[...5].reduce(0, +)) / total
+        let clip = min(1, 6 * blown + 3 * crushed)
+        let mid = 1 - min(1, abs(pct(0.5) - 0.46) / 0.35)
+        let range = max(0, min(1, (pct(0.98) - pct(0.02) - 0.35) / 0.45))
+        var score = 0.45 * mid + 0.25 * range + 0.30 * (1 - clip)
+        // Faces: Vision boxes are 0...1 with the origin at the bottom left; bitmap rows start at the top.
+        var sum = 0.0, n = 0.0, faceBlown = 0.0
+        for box in faces {
+            let x0 = max(0, Int(box.minX * Double(w))), x1 = min(w, Int(box.maxX * Double(w)))
+            let y0 = max(0, Int((1 - box.maxY) * Double(h))), y1 = min(h, Int((1 - box.minY) * Double(h)))
+            guard x1 > x0, y1 > y0 else { continue }
+            for y in y0..<y1 {
+                for x in x0..<x1 {
+                    let v = Double(gray[y * w + x]) / 255
+                    sum += v; n += 1
+                    if v > 0.97 { faceBlown += 1 }
+                }
+            }
+        }
+        if n > 0 {
+            let faceLevel = 1 - min(1, abs(sum / n - 0.55) / 0.35)
+            let faceScore = max(0, faceLevel - 4 * faceBlown / n)
+            score = 0.5 * score + 0.5 * faceScore
+        }
+        return score
     }
 
     private static func featurePrint(_ cg: CGImage) -> [Float]? {
@@ -162,18 +221,15 @@ enum SimilarGroups {
             let mean = sum / n
             sharpness = sum2 / n - mean * mean
         }
-        var exposure = 0.5
-        if let hist = Histogram(cg) {
-            let clip = hist.clippedHighlights + hist.clippedShadows
-            let mid = abs(hist.percentile(0.5) - 0.45)
-            exposure = max(0, 1 - 4 * clip - mid)
-        }
         var face: Double?
+        var boxes: [CGRect] = []
         let faces = VNDetectFaceCaptureQualityRequest()
         if (try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([faces])) != nil,
            let results = faces.results, !results.isEmpty {
             face = results.compactMap { $0.faceCaptureQuality.map(Double.init) }.max()
+            boxes = results.map(\.boundingBox)
         }
+        let exposure = ok ? lighting(gray: gray, width: w, height: h, faces: boxes) : 0.5
         return (sharpness, exposure, face)
     }
 }
@@ -197,7 +253,8 @@ actor SimilarIndex {
 
     init() {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        url = dir.appendingPathComponent("similar-index.plist")
+        url = dir.appendingPathComponent("similar-index-v2.plist")
+        try? FileManager.default.removeItem(at: dir.appendingPathComponent("similar-index.plist"))
         if let data = try? Data(contentsOf: url),
            let saved = try? PropertyListDecoder().decode([String: Entry].self, from: data) {
             entries = saved

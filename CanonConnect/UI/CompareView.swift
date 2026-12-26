@@ -175,6 +175,7 @@ struct SimilarGroupsView: View {
     @State private var progress: (Int, Int) = (0, 0)
     @State private var comparing: [CapturedItem]?
     @State private var keepBestOf: [SimilarGroups.Group]?
+    @State private var reviewing: [SimilarGroups.Group]?
 
     var body: some View {
         NavigationStack {
@@ -185,6 +186,9 @@ struct SimilarGroupsView: View {
                     } else {
                         List {
                             Section {
+                                Button { reviewing = groups } label: {
+                                    Label(tr("Duyệt từng ảnh bằng cách vuốt"), systemImage: "hand.draw")
+                                }
                                 Button(role: .destructive) { keepBestOf = groups } label: {
                                     Label(tr("Giữ ảnh tốt nhất ở mọi nhóm"), systemImage: "star")
                                 }
@@ -199,9 +203,15 @@ struct SimilarGroupsView: View {
                                                 Thumbnail(item: m.item)
                                                     .frame(width: 90)
                                                     .overlay(alignment: .topTrailing) {
-                                                        if m.id == g.best?.id {
-                                                            Image(systemName: "star.fill").foregroundStyle(.yellow).padding(4)
+                                                        HStack(spacing: 2) {
+                                                            if m.id == g.bestLight?.id {
+                                                                Image(systemName: "sun.max.fill").foregroundStyle(.orange)
+                                                            }
+                                                            if m.id == g.best?.id {
+                                                                Image(systemName: "star.fill").foregroundStyle(.yellow)
+                                                            }
                                                         }
+                                                        .padding(4)
                                                     }
                                                     .overlay(alignment: .bottomTrailing) {
                                                         Text(String(format: "%.0f", m.score * 100))
@@ -216,6 +226,8 @@ struct SimilarGroupsView: View {
                                         Button(tr("So sánh")) {
                                             comparing = g.members.sorted { $0.score > $1.score }.map(\.item)
                                         }
+                                        Spacer()
+                                        Button(tr("Vuốt để duyệt")) { reviewing = [g] }
                                         Spacer()
                                         Button(tr("Giữ ảnh tốt nhất"), role: .destructive) { keepBestOf = [g] }
                                     }
@@ -240,6 +252,9 @@ struct SimilarGroupsView: View {
             .task { await run() }
             .sheet(isPresented: Binding(get: { comparing != nil }, set: { if !$0 { comparing = nil; dropDeleted() } })) {
                 CompareView(items: comparing ?? []).environmentObject(captures)
+            }
+            .fullScreenCover(isPresented: Binding(get: { reviewing != nil }, set: { if !$0 { reviewing = nil; dropDeleted() } })) {
+                SwipeReviewView(groups: reviewing ?? []) { dropDeleted() }.environmentObject(captures)
             }
             .confirmationDialog(tr("Giữ ảnh tốt nhất?"), isPresented: Binding(get: { keepBestOf != nil }, set: { if !$0 { keepBestOf = nil } }),
                                 titleVisibility: .visible) {
