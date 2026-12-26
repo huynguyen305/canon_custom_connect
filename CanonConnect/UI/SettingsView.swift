@@ -6,6 +6,11 @@ struct SettingsView: View {
     @EnvironmentObject var model: AppModel
     @AppStorage(L10n.storageKey) private var language = AppLanguage.en.rawValue
     @AppStorage(SaveSize.storageKey) private var saveSize = SaveSize.full.rawValue
+    @EnvironmentObject var captures: CaptureCoordinator
+    @AppStorage(StorageCleaner.autoKey) private var autoCleanup = true
+    @State private var usage: StorageCleaner.Usage?
+    @State private var cleaning = false
+    @State private var cleanMessage: String?
 
     var body: some View {
         NavigationStack {
@@ -85,6 +90,44 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    LabeledContent(tr("Ảnh chỉ có trong app"), value: usage.map { mb($0.appOnly) } ?? "…")
+                    LabeledContent(tr("Bộ nhớ đệm"), value: usage.map { mb($0.caches) } ?? "…")
+                    Button {
+                        cleaning = true
+                        Task {
+                            let freed = await StorageCleaner.clearCaches()
+                            cleanMessage = tr("Đã giải phóng %@.", mb(freed))
+                            usage = await StorageCleaner.usage()
+                            cleaning = false
+                        }
+                    } label: {
+                        Label(tr("Dọn bộ nhớ đệm"), systemImage: "trash")
+                    }
+                    .disabled(cleaning)
+                    Button {
+                        cleaning = true
+                        Task {
+                            let r = await captures.removeDuplicateCopies()
+                            cleanMessage = r.count == 0 ? tr("Không có bản trùng nào.")
+                                : tr("Đã bỏ %@ bản trùng, giải phóng %@.", "\(r.count)", mb(r.bytes))
+                            usage = await StorageCleaner.usage()
+                            cleaning = false
+                        }
+                    } label: {
+                        Label(tr("Dọn bản trùng với Ảnh"), systemImage: "square.on.square.dashed")
+                    }
+                    .disabled(cleaning)
+                    Toggle(tr("Tự dọn hằng tuần"), isOn: $autoCleanup)
+                    if cleaning { ProgressView() }
+                    if let cleanMessage { Text(cleanMessage).font(.caption) }
+                } header: {
+                    InfoHeader(title: tr("Bộ nhớ"), info: tr("Dọn bộ nhớ đệm chỉ xoá những thứ app đọc lại được: bản sao của ảnh trong Ảnh dùng để xem hay chỉnh, hình nhỏ của thẻ nhớ và tệp tạm. Ảnh chỉ có trong app không bao giờ bị xoá tự động. Tự dọn hằng tuần chạy khi mở app, bỏ những bộ nhớ đệm không dùng trong 7 ngày."))
+                } footer: {
+                    Text(StorageCleaner.lastCleanup.map { tr("Lần dọn gần nhất: %@", PhotoMeta.dateFormatter.string(from: $0)) } ?? tr("Chưa dọn lần nào."))
+                }
+                .task { usage = await StorageCleaner.usage() }
+
+                Section {
                     Picker(selection: Binding(
                         get: { AppLanguage(rawValue: language) ?? .en },
                         set: { lang in
@@ -112,6 +155,10 @@ struct SettingsView: View {
             }
             .navigationTitle(tr("Cài đặt"))
         }
+    }
+
+    private func mb(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
     private var statusSymbol: String {

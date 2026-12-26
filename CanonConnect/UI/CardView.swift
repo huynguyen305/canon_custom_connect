@@ -16,7 +16,8 @@ struct CardView: View {
     @State private var viewing: CardBrowser.Entry?
     @State private var confirmDelete = false
 
-    private let columns = [GridItem(.adaptive(minimum: 96), spacing: 2)]
+    @AppStorage(GridDensity.key) private var gridColumns = 4
+    private var columns: [GridItem] { GridDensity.columns(gridColumns) }
 
     var body: some View {
         NavigationStack {
@@ -69,6 +70,10 @@ struct CardView: View {
                 .dragSelect(enabled: selecting,
                             order: card.days.filter { expanded.contains($0.id) }.flatMap { $0.entries.map(\.id) },
                             selection: $card.selected)
+                .simultaneousGesture(MagnificationGesture().onEnded { scale in
+                    let n = GridDensity.next(gridColumns, pinch: scale)
+                    if n != gridColumns { withAnimation(.easeInOut(duration: 0.25)) { gridColumns = n } }
+                })
                 .padding(.bottom, 80)
             }
             .navigationTitle(tr("Ảnh trên thẻ"))
@@ -157,17 +162,16 @@ struct CardView: View {
                 viewing = entry
             }
         } label: {
-            ZStack {
-                Rectangle().fill(Color.white.opacity(0.06))
-                if let thumb = card.thumbnails[entry.id] {
-                    Image(uiImage: thumb).resizable().scaledToFill()
-                } else if entry.kind == .video {
-                    Image(systemName: "film").font(.title2).foregroundStyle(.secondary)
+            Color.white.opacity(0.06)
+                .aspectRatio(1, contentMode: .fit)
+                .overlay {
+                    if let thumb = card.thumbnails[entry.id] {
+                        Image(uiImage: thumb).resizable().scaledToFill()
+                    } else if entry.kind == .video {
+                        Image(systemName: "film").font(.title2).foregroundStyle(.secondary)
+                    }
                 }
-            }
-            .frame(minWidth: 0, maxWidth: .infinity)
-            .frame(height: 96)
-            .clipped()
+                .clipped()
             .overlay(alignment: .bottomLeading) {
                 Text(entry.kind == .raw ? "RAW" : entry.kind == .video ? "VIDEO" : "")
                     .font(.system(size: 9, weight: .bold))
@@ -265,6 +269,8 @@ struct CardPhotoViewer: View {
     @State private var current: String
     @State private var confirmDelete = false
     @State private var removed: Set<String> = []
+    @State private var zoomed = false
+    @State private var info: CardBrowser.Entry?
 
     init(entries: [CardBrowser.Entry], startID: String) {
         self.entries = entries
@@ -283,10 +289,18 @@ struct CardPhotoViewer: View {
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
+            .scrollDisabled(zoomed)
             .ignoresSafeArea()
         }
         .overlay(alignment: .top) { topBar }
         .overlay(alignment: .bottom) { bottomBar }
+        .sheet(item: $info) { e in
+            PhotoInfoView {
+                let meta = await card.metadata(e)
+                let hist = (card.previews[e.id] ?? card.thumbnails[e.id])?.cgImage.flatMap(Histogram.init)
+                return (meta, hist)
+            }
+        }
         .onAppear { preload() }
         .onChange(of: current) { _ in preload() }
         .onDisappear { card.dropPreviews(except: []) }
@@ -296,7 +310,7 @@ struct CardPhotoViewer: View {
     private func page(_ e: CardBrowser.Entry) -> some View {
         ZStack {
             if let image = card.previews[e.id] ?? card.thumbnails[e.id] {
-                Image(uiImage: image).resizable().scaledToFit()
+                ZoomablePhoto(image: image, zoomed: $zoomed) { dismiss() }
             }
             if card.previews[e.id] == nil && e.kind != .video {
                 ProgressView().tint(.white)
@@ -340,6 +354,11 @@ struct CardPhotoViewer: View {
                     Text("\(i + 1)/\(shown.count)").font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
                 }
                 Spacer()
+                Button { info = entry } label: {
+                    Image(systemName: "info.circle").foregroundStyle(.white)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel(tr("Thông tin ảnh"))
                 Button(role: .destructive) { confirmDelete = true } label: {
                     Image(systemName: "trash").foregroundStyle(.white)
                 }

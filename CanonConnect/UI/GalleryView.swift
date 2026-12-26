@@ -36,7 +36,9 @@ struct GalleryView: View {
     @State private var cleaning = false
     @State private var cleanResult: String?
 
-    private let columns = [GridItem(.adaptive(minimum: 96), spacing: 2)]
+    @AppStorage(GridDensity.key) private var gridColumns = 4
+    private var columns: [GridItem] { GridDensity.columns(gridColumns) }
+    @State private var converting: [CapturedItem]?
 
     private var days: [Day] {
         let visible = captures.items.filter { item in
@@ -83,6 +85,10 @@ struct GalleryView: View {
                 .dragSelect(enabled: selecting,
                             order: days.filter { expanded.contains($0.id) }.flatMap { $0.items.map(\.id) },
                             selection: $selected)
+                .simultaneousGesture(MagnificationGesture().onEnded { scale in
+                    let n = GridDensity.next(gridColumns, pinch: scale)
+                    if n != gridColumns { withAnimation(.easeInOut(duration: 0.25)) { gridColumns = n } }
+                })
                 .padding(.bottom, 80)
             }
             .navigationTitle(tr("Ảnh trên điện thoại"))
@@ -144,6 +150,11 @@ struct GalleryView: View {
                 Text(cleanResult ?? "")
             }
             .sheet(isPresented: $sharing) { ShareSheet(items: shareURLs) }
+            .sheet(isPresented: Binding(get: { converting != nil }, set: { if !$0 { converting = nil } })) {
+                RAWBatchView(items: converting ?? [])
+                    .environmentObject(captures)
+                    .environmentObject(looks)
+            }
             .onChange(of: days.first?.id) { _ in seed() }
             .fullScreenCover(item: $viewing) { item in
                 PhoneViewer(items: days.flatMap(\.items), startID: item.id)
@@ -249,6 +260,11 @@ struct GalleryView: View {
                 }
                 .disabled(chosen.allSatisfy(\.inPhotos) || saving)
                 .accessibilityLabel(tr("Lưu vào Ảnh"))
+                let raws = chosen.filter { $0.kind == .raw }
+                if !raws.isEmpty {
+                    Button { converting = raws } label: { Image(systemName: "wand.and.stars") }
+                        .accessibilityLabel(tr("Chuyển RAW"))
+                }
                 Button(role: .destructive) { confirmDelete = true } label: { Image(systemName: "trash") }
                     .disabled(chosen.isEmpty)
                     .confirmationDialog(tr("Xoá %@ tệp?", "\(chosen.count)"), isPresented: $confirmDelete, titleVisibility: .visible) {
@@ -285,6 +301,10 @@ struct PhoneViewer: View {
     @State private var editing: CapturedItem?
     @State private var shareURL: URL?
     @State private var busy = false
+    @State private var zoomed = false
+    @State private var info: CapturedItem?
+    @State private var denoising: (url: URL, iso: Int?)?
+    @State private var currentISO: Int?
 
     init(items: [CapturedItem], startID: String) {
         self.items = items
@@ -299,10 +319,11 @@ struct PhoneViewer: View {
             Color.black.ignoresSafeArea()
             TabView(selection: $current) {
                 ForEach(shown) { i in
-                    LargeImage(item: i).tag(i.id)
+                    LargeImage(item: i, zoomed: $zoomed) { dismiss() }.tag(i.id)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
+            .scrollDisabled(zoomed)
             .ignoresSafeArea()
         }
         .overlay(alignment: .top) { topBar }
@@ -311,9 +332,24 @@ struct PhoneViewer: View {
         .sheet(isPresented: Binding(get: { shareURL != nil }, set: { if !$0 { shareURL = nil } })) {
             if let shareURL { ShareSheet(items: [shareURL]) }
         }
+        .sheet(item: $info) { i in
+            PhotoInfoView {
+                let url = await captures.ensureLocal(i)
+                var meta = url.map { PhotoMeta.read(url: $0, fallbackDate: i.date) }
+                    ?? PhotoMeta(source: nil, fileName: i.name, fileSize: nil, fallbackDate: i.date)
+                if meta.groups.isEmpty { meta = PhotoMeta(source: nil, fileName: i.name, fileSize: nil, fallbackDate: i.date) }
+                let thumb = await Thumbnail.image(for: i, maxPixel: 600)
+                return (meta, thumb?.cgImage.flatMap(Histogram.init))
+            }
+        }
+        .sheet(isPresented: Binding(get: { denoising != nil }, set: { if !$0 { denoising = nil } })) {
+            if let d = denoising { DenoiseView(url: d.url, iso: d.iso).environmentObject(captures) }
+        }
+        .task(id: current) { await readISO() }
         .fullScreenCover(item: $editing) { i in
             NavigationStack {
                 RAWEditView(editor: RAWEditor(url: i.url, looks: looks))
+                    .environmentObject(captures)
                     .toolbar {
                         ToolbarItem(placement: .navigationBarLeading) { Button(tr("Đóng")) { editing = nil } }
                     }
@@ -374,6 +410,22 @@ struct PhoneViewer: View {
                     } label: { Image(systemName: "photo.on.rectangle.angled") }
                         .accessibilityLabel(tr("Lưu vào Ảnh"))
                 }
+                Button { info = item } label: { Image(systemName: "info.circle") }
+                    .accessibilityLabel(tr("Thông tin ảnh"))
+                if item.kind != .raw, item.kind != .video {
+                    Button {
+                        Task {
+                            busy = true
+                            if let url = await captures.ensureLocal(item) { denoising = (url, PhotoMeta.iso(of: url)) }
+                            busy = false
+                        }
+                    } label: {
+                        Label((currentISO ?? 0) > 6400 ? tr("Khử nhiễu") : "", systemImage: "sparkles")
+                    }
+                    .tint((currentISO ?? 0) > 6400 ? .yellow : .white)
+                    .accessibilityLabel(tr("Khử nhiễu"))
+                    .disabled(busy)
+                }
                 if item.kind == .raw {
                     Button {
                         Task {
@@ -395,6 +447,13 @@ struct PhoneViewer: View {
         }
     }
 
+    /// ISO of the photo on screen, so the denoise button stands out above ISO 6400.
+    private func readISO() async {
+        currentISO = nil
+        guard let item, item.kind == .jpeg || item.kind == .heif else { return }
+        if item.hasLocalFile { currentISO = PhotoMeta.iso(of: item.url) }
+    }
+
     private func delete(_ item: CapturedItem) {
         let list = shown
         let i = list.firstIndex(where: { $0.id == item.id }) ?? 0
@@ -414,12 +473,14 @@ struct PhoneViewer: View {
 /// Photos kept in the iPhone's library are read from Photos.
 private struct LargeImage: View {
     let item: CapturedItem
+    @Binding var zoomed: Bool
+    var onDismiss: () -> Void
     @State private var image: UIImage?
 
     var body: some View {
         ZStack {
             if let image {
-                Image(uiImage: image).resizable().scaledToFit()
+                ZoomablePhoto(image: image, zoomed: $zoomed, onDismiss: onDismiss)
             } else if item.kind == .video && !item.inPhotos {
                 Label(tr("Video: mở bằng nút chia sẻ"), systemImage: "video")
                     .font(.footnote).foregroundStyle(.white)
@@ -445,17 +506,16 @@ struct Thumbnail: View {
     @State private var image: UIImage?
 
     var body: some View {
-        ZStack {
-            Rectangle().fill(Color.white.opacity(0.06))
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else if item.kind == .video {
-                Image(systemName: "film").font(.title2).foregroundStyle(.secondary)
+        Color.white.opacity(0.06)
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else if item.kind == .video {
+                    Image(systemName: "film").font(.title2).foregroundStyle(.secondary)
+                }
             }
-        }
-        .frame(minWidth: 0, maxWidth: .infinity)
-        .frame(height: 96)
-        .clipped()
+            .clipped()
         .overlay(alignment: .bottomLeading) {
             let tag = item.kind == .raw ? "RAW" : item.kind == .video ? "VIDEO" : item.isStyledCopy ? "STYLE" : ""
             if !tag.isEmpty {

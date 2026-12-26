@@ -79,7 +79,17 @@ final class USBCameraLink: NSObject, ICDeviceBrowserDelegate, ICCameraDeviceDele
         browser.delegate = self
     }
 
+    private var browsing = false
+
+    /// Starts watching the USB port. Called once at launch, so plugging the camera in connects
+    /// it without a tap. Calling again reopens the session with a camera that is still plugged in
+    /// (after the user disconnected in the app).
     func start() {
+        if browsing {
+            if let cam = camera { cam.requestOpenSession() }
+            return
+        }
+        browsing = true
         onStatus?(tr("Đang xin quyền truy cập máy ảnh qua USB…"))
         browser.requestControlAuthorization { [weak self] status in
             guard let self else { return }
@@ -97,6 +107,7 @@ final class USBCameraLink: NSObject, ICDeviceBrowserDelegate, ICCameraDeviceDele
 
     func stop() {
         browser.stop()
+        browsing = false
         camera?.requestCloseSession()
         camera = nil
     }

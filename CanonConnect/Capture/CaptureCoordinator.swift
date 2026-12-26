@@ -240,6 +240,23 @@ final class CaptureCoordinator: ObservableObject {
 
     // MARK: Library on the phone
 
+    /// A file the app made (RAW conversion, denoised copy): kept in the library, saved to Photos
+    /// when allowed, and then shown from Photos like any other shot.
+    func addExported(data: Data, name: String, sourceDate: Date?) async throws {
+        var url = Self.folder.appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: url.path) {
+            let base = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
+            url = Self.folder.appendingPathComponent("\(base)_\(Int(Date().timeIntervalSince1970)).\(ext)")
+        }
+        try data.write(to: url, options: .atomic)
+        let kind = CapturedFileKind.classify(name: url.lastPathComponent, format: nil)
+        items.insert(CapturedItem(url: url, kind: kind, date: sourceDate ?? Date()), at: 0)
+        guard await PhotoSaver.ensureAccess() else { return }
+        let id = try await PhotoSaver.savePhoto(data: data, uti: PhotoSaver.uti(forFileName: url.lastPathComponent),
+                                                creationDate: sourceDate, fileName: url.lastPathComponent)
+        adopt(url: url, kind: kind, assetID: id)
+    }
+
     /// After a file is safely in Photos: drop the app's own copy and show it from Photos.
     /// The fresh file moves into the small cache so the newest shot still opens instantly.
     /// Without permission to read Photos the app keeps its copy, so nothing disappears from the tab.

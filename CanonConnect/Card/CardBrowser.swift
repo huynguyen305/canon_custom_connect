@@ -393,6 +393,20 @@ final class CardBrowser: ObservableObject {
         }
     }
 
+    /// Shooting details for the info panel: from the file already read for the preview, or
+    /// from the first 512 KB of the file (EXIF sits at the start of JPEG and CR3 files).
+    func metadata(_ entry: Entry) async -> PhotoMeta {
+        var data = originals.first { $0.id == entry.id }?.data
+        if data == nil, case .ptp(let h) = entry.source, let t = link {
+            data = await Self.readHead(t, handle: h, bytes: 524_288)
+        }
+        if let data {
+            let meta = PhotoMeta.read(data: data, name: entry.name, size: entry.size, fallbackDate: entry.date)
+            if meta.groups.count > 1 { return meta }
+        }
+        return PhotoMeta(source: nil, fileName: entry.name, fileSize: entry.size, fallbackDate: entry.date)
+    }
+
     /// Keeps memory in check when the viewer moves on.
     func dropPreviews(except keep: Set<String>) {
         previews = previews.filter { keep.contains($0.key) }

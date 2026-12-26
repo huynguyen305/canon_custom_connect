@@ -151,7 +151,13 @@ final class AppModel: ObservableObject {
     private var pressTask: Task<Bool, Never>?
 
     init() {
-        usb.onStatus = { [weak self] text in Task { @MainActor in self?.status = text } }
+        usb.onStatus = { [weak self] text in
+            Task { @MainActor in
+                // The USB watcher runs all the time; its messages must not cover a Wi-Fi session's status.
+                guard let self, !self.isWiFi else { return }
+                self.status = text
+            }
+        }
         usb.onCameraReady = { [weak self] cam in Task { @MainActor in await self?.cameraReady(cam) } }
         usb.onCameraGone = { [weak self] in
             Task { @MainActor in
@@ -162,6 +168,12 @@ final class AppModel: ObservableObject {
         // ImageCaptureCore reads the card's list by itself; the app only looks at it once the
         // Card tab is open, and then at most a few times a second.
         usb.onCatalogChanged = { [weak self] _ in Task { @MainActor in self?.card.scheduleRefresh() } }
+        // Watch the USB port from launch: plugging the camera in connects it, no tap needed.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            self?.usb.start()
+        }
+        StorageCleaner.runWeeklyIfDue()
     }
 
     // MARK: Connection
