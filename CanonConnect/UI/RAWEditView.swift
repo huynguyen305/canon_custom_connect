@@ -85,7 +85,7 @@ struct RAWEditView: View {
                     slider(tr("Nhiễu màu"), $editor.adjustments.denoiseColor, 0...1)
                     HStack {
                         if let n = editor.noise {
-                            Text(tr("Nhiễu đo được: %@", String(format: "%.1f%%", n.sigma * 100))).font(.caption).foregroundStyle(.secondary)
+                            Text(tr("Nhiễu đo được (mịn / thô): %@", String(format: "%.2f%% / %.2f%%", n.sigma * 100, n.coarse * 100))).font(.caption).foregroundStyle(.secondary)
                         } else {
                             Text(tr("Đang đo nhiễu…")).font(.caption).foregroundStyle(.secondary)
                         }

@@ -42,7 +42,7 @@ jobs:
         run: |
           ls -l build/Build/Products/Release-iphoneos/CanonConnect.app/default.metallib
           grep -c -- "-fcikernel" xcodebuild.log
-          xcrun metal-nm build/Build/Products/Release-iphoneos/CanonConnect.app/default.metallib 2>/dev/null | grep -E "nlmDenoise|chromaSmooth|lumaMix" || true
+          xcrun metal-nm build/Build/Products/Release-iphoneos/CanonConnect.app/default.metallib 2>/dev/null | grep -E "nlmDenoise|chromaSmooth|lumaMix|bandReplace" || true
 
       - name: Package unsigned IPA
         run: |

@@ -308,7 +308,7 @@ struct DenoiseView: View {
                         slider(tr("Nhiễu màu"), $color)
                         HStack {
                             if let noise {
-                                Text(tr("Nhiễu đo được: %@", String(format: "%.1f%%", noise.sigma * 100)))
+                                Text(tr("Nhiễu đo được (mịn / thô): %@", String(format: "%.2f%% / %.2f%%", noise.sigma * 100, noise.coarse * 100)))
                             } else {
                                 Text(measured ? tr("Không đo được nhiễu, dùng mức theo ISO.") : tr("Đang đo nhiễu…"))
                             }
@@ -470,7 +470,7 @@ struct DenoiseView: View {
         let result = await Task.detached(priority: .userInitiated) { NoiseAnalysis.analyze(img, context: ctx) }.value
         noise = result
         measured = true
-        if let r = result { DebugLog.note("Noise \(url.lastPathComponent): sigma \(r.sigma)") }
+        if let r = result { DebugLog.note("Noise \(url.lastPathComponent): fine \(r.sigma), coarse \(r.coarse)") }
         render()
     }
 

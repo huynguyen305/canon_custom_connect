@@ -82,5 +82,10 @@ float4 lumaMix(sample_t den, sample_t orig, float k) {
     return float4(den.rgb + float3((lo - ld) * k), den.a);
 }
 
+/// Swaps the coarse part of a picture for a cleaned one: a - coarse(a) + cleaned coarse(a).
+float4 bandReplace(sample_t full, sample_t low, sample_t lowClean) {
+    return float4(full.rgb - low.rgb + lowClean.rgb, full.a);
+}
+
 }
 }
