@@ -38,6 +38,12 @@ jobs:
             build | tee xcodebuild.log | grep -E "error:|warning: .*CanonConnect|BUILD (SUCCEEDED|FAILED)" || true
           grep -q "BUILD SUCCEEDED" xcodebuild.log
 
+      - name: Check Core Image kernels were built
+        run: |
+          ls -l build/Build/Products/Release-iphoneos/CanonConnect.app/default.metallib
+          grep -c -- "-fcikernel" xcodebuild.log
+          xcrun metal-nm build/Build/Products/Release-iphoneos/CanonConnect.app/default.metallib 2>/dev/null | grep -E "nlmDenoise|chromaSmooth|lumaMix" || true
+
       - name: Package unsigned IPA
         run: |
           mkdir -p Payload
