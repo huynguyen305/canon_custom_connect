@@ -38,6 +38,7 @@ enum L10n {
     }
 
     static let en: [String: String] = [
+        "Thử lại": "Try again",
         "Nhiễu đo được (mịn / thô): %@": "Measured noise (fine / coarse): %@",
         "Ảnh này gần như không có nhiễu, nên app giữ nguyên ảnh.": "This photo has almost no noise, so the app leaves it as it is.",
         "Ảnh hiện ở 100%. Kéo để xem vùng khác, chạm vào hình nhỏ ở góc để nhảy tới, giữ nút Trước để so. Bản đã khử nhiễu được lưu thành ảnh mới, ảnh gốc giữ nguyên.": "The photo shows at 100%. Drag to see another area, tap the small picture in the corner to jump there, and hold Before to compare. The denoised version is saved as a new photo; the original stays as it is.",

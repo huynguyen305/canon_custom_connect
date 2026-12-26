@@ -300,11 +300,21 @@ final class CaptureCoordinator: ObservableObject {
         return line
     }
 
+    /// Copies from Photos that are still being written, so a second caller waits for the same
+    /// copy instead of reading a half-written file or starting another copy over it.
+    private var exports: [URL: Task<Bool, Never>] = [:]
+
     /// Makes sure the item's file exists on disk (copies it back from Photos if needed).
     func ensureLocal(_ item: CapturedItem) async -> URL? {
+        if let running = exports[item.url] { return await running.value ? item.url : nil }
         if item.hasLocalFile { return item.url }
         guard let id = item.assetID else { return nil }
-        guard await PhotosLibrary.export(id, kind: item.kind, to: item.url) else {
+        let url = item.url, kind = item.kind
+        let copy = Task { await PhotosLibrary.export(id, kind: kind, to: url) }
+        exports[url] = copy
+        let ok = await copy.value
+        exports[url] = nil
+        guard ok else {
             lastMessage = tr("Không đọc được %@ từ Ảnh.", "\(item.name)")
             return nil
         }

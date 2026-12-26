@@ -1,5 +1,6 @@
 import SwiftUI
 import CoreImage
+import ImageIO
 import EOSCore
 
 // MARK: - Zoom, pan and swipe down to close
@@ -334,6 +335,9 @@ struct DenoiseView: View {
                         .disabled(saving || source == nil)
                         if saving { ProgressView() }
                         if let message { Text(message).font(.caption) }
+                        if source == nil, measured {
+                            Button(tr("Thử lại")) { Task { await load() } }
+                        }
                     }
                 }
             }
@@ -446,19 +450,20 @@ struct DenoiseView: View {
 
     private func load() async {
         applyPresetValues()
+        message = nil
         let url = url, ctx = context
-        // Decoded once and kept in memory, so panning only has to filter the visible area.
-        let loaded = await Task.detached(priority: .userInitiated) { () -> (CIImage, UIImage?)? in
-            guard let file = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { return nil }
-            let e = file.extent
-            guard let cg = ctx.createCGImage(file, from: e) else { return nil }
-            let img = CIImage(cgImage: cg).transformed(by: CGAffineTransform(translationX: e.minX, y: e.minY))
-            let k = 240 / max(e.width, e.height)
-            let small = ctx.createCGImage(img.transformed(by: CGAffineTransform(scaleX: k, y: k)),
-                                          from: img.extent.applying(CGAffineTransform(scaleX: k, y: k)).integral)
-            return (img, small.map(UIImage.init))
-        }.value
+        // Decoded once and kept in memory, so panning only has to filter the visible area. A file
+        // that is still being copied from Photos can fail at first, so it is tried a few times.
+        var loaded: (CIImage, UIImage?)?
+        for attempt in 1...4 {
+            loaded = await Task.detached(priority: .userInitiated) { Self.decode(url, context: ctx) }.value
+            if loaded != nil { break }
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -1
+            DebugLog.note("Denoise: can't decode \(url.lastPathComponent) (try \(attempt), exists \(FileManager.default.fileExists(atPath: url.path)), \(size) bytes)")
+            try? await Task.sleep(nanoseconds: 700_000_000)
+        }
         guard let loaded else {
+            measured = true
             message = tr("Không đọc được ảnh này.")
             return
         }
@@ -472,6 +477,27 @@ struct DenoiseView: View {
         measured = true
         if let r = result { DebugLog.note("Noise \(url.lastPathComponent): fine \(r.sigma), coarse \(r.coarse)") }
         render()
+    }
+
+    /// Full-size decode with ImageIO (8-bit, upright), with Core Image as a second way in.
+    private static func decode(_ url: URL, context: CIContext) -> (CIImage, UIImage?)? {
+        var image: CIImage?
+        if let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+           let cg = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) {
+            let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
+            let orientation = (props?[kCGImagePropertyOrientation] as? NSNumber)?.int32Value ?? 1
+            let upright = CIImage(cgImage: cg).oriented(forExifOrientation: orientation)
+            image = upright.transformed(by: CGAffineTransform(translationX: -upright.extent.minX, y: -upright.extent.minY))
+        } else if let file = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]),
+                  let cg = context.createCGImage(file, from: file.extent) {
+            image = CIImage(cgImage: cg)
+        }
+        guard let img = image, img.extent.width > 0 else { return nil }
+        let e = img.extent
+        let k = 240 / max(e.width, e.height)
+        let small = context.createCGImage(img.transformed(by: CGAffineTransform(scaleX: k, y: k)),
+                                          from: e.applying(CGAffineTransform(scaleX: k, y: k)).integral)
+        return (img, small.map(UIImage.init))
     }
 
     private func applyPresetValues() {

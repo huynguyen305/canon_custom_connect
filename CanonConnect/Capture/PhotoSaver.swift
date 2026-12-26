@@ -105,13 +105,25 @@ enum PhotosLibrary {
             pick = all.first { $0.type == .photo } ?? all.first { $0.type == .fullSizePhoto }
         }
         guard let res = pick else { return false }
-        try? FileManager.default.removeItem(at: url)
+        // Written beside the target and moved in when complete, so nobody sees a partial file.
+        let fm = FileManager.default
+        let temp = url.deletingLastPathComponent().appendingPathComponent(".partial-" + UUID().uuidString)
         let opts = PHAssetResourceRequestOptions()
         opts.isNetworkAccessAllowed = true
-        return await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
-            PHAssetResourceManager.default().writeData(for: res, toFile: url, options: opts) { error in
+        let ok = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+            PHAssetResourceManager.default().writeData(for: res, toFile: temp, options: opts) { error in
+                if let error { DebugLog.note("Photos export failed: \(error.localizedDescription)") }
                 c.resume(returning: error == nil)
             }
+        }
+        guard ok else { try? fm.removeItem(at: temp); return false }
+        try? fm.removeItem(at: url)
+        do {
+            try fm.moveItem(at: temp, to: url)
+            return true
+        } catch {
+            try? fm.removeItem(at: temp)
+            return fm.fileExists(atPath: url.path)
         }
     }
 
