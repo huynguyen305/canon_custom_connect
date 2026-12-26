@@ -54,6 +54,9 @@ final class CanonEOSSession: ObservableObject {
     /// Live view frame size and frames per second, measured on the phone.
     @Published private(set) var liveSize: CGSize = .zero
     @Published private(set) var liveFPS: Double = 0
+    /// Set when the camera screen isn't showing: events are polled less often to save power.
+    var idle = false
+    private var lastFPSUpdate: CFTimeInterval = 0
     /// Live view magnification sent to the camera (1, 5 or 10).
     @Published private(set) var zoom: UInt32 = 1
 
@@ -127,7 +130,8 @@ final class CanonEOSSession: ObservableObject {
                 guard let self else { return }
                 do { try await self.pollEvents() } catch { self.lastError = error.localizedDescription }
                 let slow = self.transport.kind == .wifi && self.isLiveViewOn && self.preferFrameRate
-                try? await Task.sleep(nanoseconds: slow ? 1_000_000_000 : 200_000_000)
+                let interval: UInt64 = slow ? 1_000_000_000 : (self.idle && !self.isLiveViewOn ? 1_000_000_000 : 200_000_000)
+                try? await Task.sleep(nanoseconds: interval)
             }
         }
         keepAliveTask = Task { [weak self] in
@@ -469,7 +473,9 @@ final class CanonEOSSession: ObservableObject {
         let now = CACurrentMediaTime()
         frameTimes.append(now)
         frameTimes.removeAll { now - $0 > 2 }
-        if frameTimes.count > 1, let first = frameTimes.first {
+        // Twice a second is enough for the frame-rate readout (it redraws the views showing it).
+        if frameTimes.count > 1, let first = frameTimes.first, now - lastFPSUpdate > 0.5 {
+            lastFPSUpdate = now
             liveFPS = Double(frameTimes.count - 1) / max(now - first, 0.001)
         }
     }

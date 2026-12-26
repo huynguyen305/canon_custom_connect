@@ -286,7 +286,8 @@ final class CaptureCoordinator: ObservableObject {
     /// The info line for an item: stored, cached, read from the file, or (for an old Photos item)
     /// read after copying it back once; then remembered.
     func exifLine(for item: CapturedItem, fetch: Bool) async -> String? {
-        if let e = item.exif ?? exifLines[item.id] { return e }
+        // Lines saved before CR3 ISO was read correctly have no ISO: read those again.
+        if let e = item.exif ?? exifLines[item.id], e.contains("ISO") || item.kind == .video { return e }
         var line: String?
         if item.hasLocalFile {
             line = PhotoMeta.summaryLine(url: item.url)
@@ -305,6 +306,18 @@ final class CaptureCoordinator: ObservableObject {
     /// Copies from Photos that are still being written, so a second caller waits for the same
     /// copy instead of reading a half-written file or starting another copy over it.
     private var exports: [URL: Task<Bool, Never>] = [:]
+
+    /// Bumped for a photo edited in place, so thumbnails and viewers load it again.
+    @Published private(set) var editStamps: [String: Int] = [:]
+
+    /// After an in-place edit: the cached copy is the old version, so it goes, and views reload.
+    func didEditInPlace(_ assetIDs: [String]) {
+        let ids = Set(assetIDs)
+        for item in items where item.assetID.map(ids.contains) == true {
+            try? FileManager.default.removeItem(at: item.url)
+            editStamps[item.id, default: 0] += 1
+        }
+    }
 
     /// Whether the library already holds this camera file: same name (or a smaller copy of it,
     /// "IMG_0001_3MP.jpg") taken within a few seconds of the same time.

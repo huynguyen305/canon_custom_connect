@@ -568,6 +568,16 @@ enum ProDenoise {
 
 /// Shooting details read from a file's EXIF and TIFF headers, laid out for the info panel.
 struct PhotoMeta {
+    /// ISO from EXIF. CR3 files often leave ISOSpeedRatings out and give it as
+    /// RecommendedExposureIndex or ISOSpeed instead (EXIF 2.3 sensitivity types).
+    static func isoValue(_ exif: [CFString: Any]) -> Int? {
+        if let v = (exif[kCGImagePropertyExifISOSpeedRatings] as? [NSNumber])?.first?.intValue, v > 0 { return v }
+        for key in [kCGImagePropertyExifRecommendedExposureIndex, kCGImagePropertyExifISOSpeed, kCGImagePropertyExifStandardOutputSensitivity] {
+            if let v = (exif[key] as? NSNumber)?.intValue, v > 0 { return v }
+        }
+        return nil
+    }
+
     struct Row: Identifiable { let id = UUID(); let label: String; let value: String }
     struct Group: Identifiable { let id = UUID(); let title: String; let rows: [Row] }
 
@@ -597,7 +607,7 @@ struct PhotoMeta {
         let focal35 = (exif[kCGImagePropertyExifFocalLenIn35mmFilm] as? Int).map { "\($0) mm" }
         let fnum = (exif[kCGImagePropertyExifFNumber] as? Double).map { "f/\(Self.trim($0))" }
         let shutter = (exif[kCGImagePropertyExifExposureTime] as? Double).map(Self.shutter)
-        iso = (exif[kCGImagePropertyExifISOSpeedRatings] as? [Int])?.first
+        iso = PhotoMeta.isoValue(exif)
         let bias = (exif[kCGImagePropertyExifExposureBiasValue] as? Double).map { v -> String in
             v == 0 ? "0 EV" : String(format: "%+.1f EV", v)
         }
@@ -659,7 +669,7 @@ struct PhotoMeta {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
               let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any] else { return nil }
-        return (exif[kCGImagePropertyExifISOSpeedRatings] as? [Int])?.first
+        return PhotoMeta.isoValue(exif)
     }
 
     private static func trim(_ v: Double) -> String {

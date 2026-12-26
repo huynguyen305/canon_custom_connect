@@ -297,7 +297,11 @@ struct DenoiseView: View {
     @State private var pending = false
     @State private var saving = false
     @State private var message: String?
+    @AppStorage(PhotoEditor.modeKey) private var inPlace = false
     private let context = CIContext(options: [.cacheIntermediates: false])
+
+    /// The photo is in iPhone Photos, so it can be edited in place.
+    private var canEditInPlace: Bool { item?.assetID != nil }
 
     var body: some View {
         NavigationStack {
@@ -329,16 +333,29 @@ struct DenoiseView: View {
                         Text(tr("Ảnh hiện ở 100%. Kéo để xem vùng khác, chạm vào hình nhỏ ở góc để nhảy tới, giữ nút Trước để so. Bản đã khử nhiễu được lưu thành ảnh mới, ảnh gốc giữ nguyên."))
                     }
                     Section {
+                        if canEditInPlace {
+                            Picker(tr("Cách lưu"), selection: $inPlace) {
+                                Text(tr("Lưu ảnh mới")).tag(false)
+                                Text(tr("Sửa ảnh gốc")).tag(true)
+                            }
+                            .pickerStyle(.segmented)
+                        }
                         Button {
                             save()
                         } label: {
-                            Label(tr("Lưu bản đã khử nhiễu vào Ảnh"), systemImage: "square.and.arrow.down")
+                            Label(inPlace && canEditInPlace ? tr("Áp vào ảnh gốc") : tr("Lưu bản đã khử nhiễu vào Ảnh"),
+                                  systemImage: inPlace && canEditInPlace ? "checkmark.circle" : "square.and.arrow.down")
                         }
                         .disabled(saving || source == nil)
                         if saving { ProgressView() }
                         if let message { Text(message).font(.caption) }
                         if source == nil, measured {
                             Button(tr("Thử lại")) { Task { await load() } }
+                        }
+                    } footer: {
+                        if canEditInPlace {
+                            Text(inPlace ? tr("Ảnh trong Ảnh của iPhone được thay bằng bản đã khử nhiễu, như khi sửa trong app Ảnh. iOS hỏi trước khi cho sửa. Muốn lấy lại bản gốc: mở ảnh trong app Ảnh, Sửa, Hoàn nguyên.")
+                                         : tr("Bản đã khử nhiễu được lưu thành ảnh mới; ảnh gốc giữ nguyên."))
                         }
                     }
                 }
@@ -547,6 +564,22 @@ struct DenoiseView: View {
         saving = true
         DenoisePreset(strength: strength, detail: detail, color: color).remember()
         let s = strength, d = detail, col = color, n = noise, iso = iso ?? 6400, url = url, ctx = context
+        if inPlace, let id = item?.assetID {
+            Task {
+                do {
+                    let job = PhotoEditor.Job(assetID: id, label: "Denoise") { img in
+                        ProDenoise.apply(img, iso: iso, strength: s, detail: d, color: col, analysis: n)
+                    }
+                    let changed = try await PhotoEditor.applyInPlace([job])
+                    captures.didEditInPlace(changed)
+                    message = changed.isEmpty ? tr("Không sửa được ảnh này.") : tr("Đã áp vào ảnh gốc. Hoàn nguyên được trong app Ảnh.")
+                } catch {
+                    message = tr("Chưa sửa ảnh gốc: %@", error.localizedDescription)
+                }
+                saving = false
+            }
+            return
+        }
         Task {
             let data: Data? = await Task.detached(priority: .userInitiated) {
                 let out = ProDenoise.apply(src, iso: iso, strength: s, detail: d, color: col, analysis: n)
@@ -590,6 +623,7 @@ struct DenoiseBatchView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var useLast = false
+    @AppStorage(PhotoEditor.modeKey) private var inPlace = false
     @State private var progress: (done: Int, total: Int)?
     @State private var result: String?
     @State private var task: Task<Void, Never>?
@@ -606,6 +640,11 @@ struct DenoiseBatchView: View {
                     }
                     .pickerStyle(.segmented)
                     .disabled(last == nil)
+                    Picker(tr("Cách lưu"), selection: $inPlace) {
+                        Text(tr("Lưu ảnh mới")).tag(false)
+                        Text(tr("Sửa ảnh gốc")).tag(true)
+                    }
+                    .pickerStyle(.segmented)
                 } header: {
                     Text(tr("Khử nhiễu %@ ảnh", "\(items.count)"))
                 } footer: {
@@ -638,6 +677,40 @@ struct DenoiseBatchView: View {
 
     private func pct(_ v: Float) -> String { String(format: "%.0f%%", v * 100) }
 
+    /// Edits the photos kept in iPhone Photos in place (one iOS confirmation for all); photos
+    /// only in the app and RAW files are saved as new photos as usual.
+    private func startInPlace(_ list: [CapturedItem], chosen: DenoisePreset?) {
+        let editable = list.filter { $0.assetID != nil && $0.kind != .raw }
+        let others = list.filter { $0.assetID == nil || $0.kind == .raw }
+        task = Task {
+            var jobs: [PhotoEditor.Job] = []
+            for item in editable {
+                guard let id = item.assetID else { continue }
+                let url = await captures.ensureLocal(item)
+                let iso = url.flatMap { PhotoMeta.iso(of: $0) } ?? 6400
+                let p = chosen ?? DenoisePreset.forISO(iso)
+                jobs.append(PhotoEditor.Job(assetID: id, label: "Denoise") { img in
+                    let ctx = CIContext(options: [.cacheIntermediates: false])
+                    let n = NoiseAnalysis.analyze(img, context: ctx)
+                    if n?.isClean == true { return nil }
+                    return ProDenoise.apply(img, iso: iso, strength: p.strength, detail: p.detail, color: p.color, analysis: n)
+                })
+            }
+            var changed: [String] = []
+            do {
+                changed = try await PhotoEditor.applyInPlace(jobs) { done, total in progress = (done, list.count) }
+                captures.didEditInPlace(changed)
+            } catch {
+                result = tr("Chưa sửa ảnh gốc: %@", error.localizedDescription)
+            }
+            progress = nil
+            var line = tr("Đã áp khử nhiễu vào %@ ảnh gốc.", "\(changed.count)")
+            if editable.count > changed.count { line += " " + tr("%@ ảnh gần như không có nhiễu hoặc không sửa được.", "\(editable.count - changed.count)") }
+            if !others.isEmpty { line += " " + tr("%@ ảnh không nằm trong Ảnh của iPhone hoặc là RAW, hãy dùng Lưu ảnh mới cho chúng.", "\(others.count)") }
+            if result == nil { result = line }
+        }
+    }
+
     private func start() {
         // A RAW whose JPEG twin is also selected is the same shot: denoise the JPEG only.
         let jpegBases = Set(items.filter { $0.kind != .raw }.map { ($0.name as NSString).deletingPathExtension })
@@ -645,6 +718,10 @@ struct DenoiseBatchView: View {
         let chosen = useLast ? last : nil
         result = nil
         progress = (0, list.count)
+        if inPlace {
+            startInPlace(list, chosen: chosen)
+            return
+        }
         task = Task {
             let context = CIContext(options: [.cacheIntermediates: false])
             var ok = 0, clean = 0

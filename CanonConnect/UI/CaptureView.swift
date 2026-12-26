@@ -326,19 +326,31 @@ private struct StatusLine: View {
 
 // MARK: - Live view
 
+/// Only this view watches the frames, so a new frame redraws the picture and nothing else.
+struct LiveFrameLayer: View {
+    @ObservedObject var feed: LiveFeed
+    let mirrored: Bool
+
+    var body: some View {
+        if let img = feed.image {
+            Image(decorative: img, scale: 1).resizable()
+                .scaleEffect(x: mirrored ? -1 : 1, y: 1)
+        }
+    }
+}
+
 struct LiveViewPane: View {
     @EnvironmentObject var model: AppModel
     var showStatusInside: Bool
 
     var body: some View {
         GeometryReader { geo in
-            let aspect = model.liveImage.map { CGFloat($0.width) / CGFloat(max($0.height, 1)) } ?? 1.5
+            let aspect = model.liveAspect
             let rect = Self.fit(aspect: aspect, in: geo.size)
             ZStack {
                 Color.black
-                if let img = model.liveImage {
-                    Image(decorative: img, scale: 1).resizable()
-                        .scaleEffect(x: model.mirrorLiveView ? -1 : 1, y: 1)
+                if model.hasLiveImage {
+                    LiveFrameLayer(feed: model.feed, mirrored: model.mirrorLiveView)
                 } else {
                     VStack(spacing: 6) {
                         if model.reconnecting {
@@ -383,7 +395,7 @@ struct LiveViewPane: View {
             .frame(width: rect.width, height: rect.height)
             .contentShape(Rectangle())
             .onTapGesture(coordinateSpace: .local) { p in
-                guard model.liveImage != nil else { return }
+                guard model.hasLiveImage else { return }
                 // Tap position on the camera image: undo the on-screen mirror.
                 let x = model.mirrorLiveView ? 1 - p.x / rect.width : p.x / rect.width
                 Task { await model.handleTap(at: CGPoint(x: x, y: p.y / rect.height)) }

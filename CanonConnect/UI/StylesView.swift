@@ -18,6 +18,7 @@ struct StylesView: View {
     @State private var useLatest = false
     /// Photos from the library to style and save as new copies.
     @State private var styleItems: [PhotosPickerItem] = []
+    @AppStorage(PhotoEditor.modeKey) private var styleInPlace = false
     @State private var styleProgress: String?
     @State private var styleDone: String?
     @State private var split = false
@@ -241,13 +242,20 @@ struct StylesView: View {
                     Text(saveModeHint)
                 }
                 Section {
-                    PhotosPicker(selection: $styleItems, maxSelectionCount: 30, matching: .images) {
+                    Picker(tr("Cách lưu"), selection: $styleInPlace) {
+                        Text(tr("Lưu ảnh mới")).tag(false)
+                        Text(tr("Sửa ảnh gốc")).tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    PhotosPicker(selection: $styleItems, maxSelectionCount: 30, matching: .images, photoLibrary: .shared()) {
                         Label(tr("Áp %@ cho ảnh trong thư viện…", "\(tr(looks.selection.name))"), systemImage: "wand.and.stars")
                     }
                     .disabled(styleProgress != nil)
                     if let line = styleProgress ?? styleDone { Text(line).font(.caption) }
                 } footer: {
-                    Text(tr("Tối đa 30 ảnh. App lưu thêm một bản JPEG đã áp style vào Ảnh, cùng ngày chụp với ảnh gốc; ảnh gốc giữ nguyên."))
+                    Text(styleInPlace
+                         ? tr("Tối đa 30 ảnh. Style được áp thẳng vào ảnh trong Ảnh, như khi sửa trong app Ảnh; iOS hỏi một lần trước khi cho sửa. Muốn lấy lại bản gốc: mở ảnh trong app Ảnh, Sửa, Hoàn nguyên.")
+                         : tr("Tối đa 30 ảnh. App lưu thêm một bản JPEG đã áp style vào Ảnh, cùng ngày chụp với ảnh gốc; ảnh gốc giữ nguyên."))
                 }
             }
             .navigationTitle(tr("Tuỳ chọn style"))
@@ -263,6 +271,32 @@ struct StylesView: View {
         guard await PhotoSaver.ensureAccess() else {
             styleProgress = nil
             styleItems = []
+            return
+        }
+        if styleInPlace {
+            let ids = items.compactMap(\.itemIdentifier)
+            let name = tr(looks.selection.name)
+            // A fresh copy of the style's filter for the background renders.
+            let filter = looks.filter()
+            var jobs: [PhotoEditor.Job] = []
+            for id in ids {
+                jobs.append(PhotoEditor.Job(assetID: id, label: looks.selection.name) { img in
+                    guard let f = filter?.copy() as? CIFilter else { return nil }
+                    f.setValue(img, forKey: kCIInputImageKey)
+                    return f.outputImage
+                })
+            }
+            do {
+                let changed = try await PhotoEditor.applyInPlace(jobs) { i, n in
+                    styleProgress = tr("Đang áp %@: %@/%@…", "\(name)", "\(i)", "\(n)")
+                }
+                captures.didEditInPlace(changed)
+                styleDone = tr("Đã áp style %@ vào %@/%@ ảnh gốc.", "\(name)", "\(changed.count)", "\(total)")
+            } catch {
+                styleDone = tr("Chưa sửa ảnh gốc: %@", error.localizedDescription)
+            }
+            styleItems = []
+            styleProgress = nil
             return
         }
         var datas: [Data] = []

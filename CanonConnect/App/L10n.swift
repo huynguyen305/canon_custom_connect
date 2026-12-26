@@ -38,6 +38,22 @@ enum L10n {
     }
 
     static let en: [String: String] = [
+        "Cần quyền truy cập toàn bộ Ảnh để sửa ảnh gốc.": "Full Photos access is needed to edit originals.",
+        "Phát video": "Play video",
+        "Cách lưu": "Save as",
+        "Lưu ảnh mới": "New photo",
+        "Sửa ảnh gốc": "Edit original",
+        "Áp vào ảnh gốc": "Apply to original",
+        "Ảnh trong Ảnh của iPhone được thay bằng bản đã khử nhiễu, như khi sửa trong app Ảnh. iOS hỏi trước khi cho sửa. Muốn lấy lại bản gốc: mở ảnh trong app Ảnh, Sửa, Hoàn nguyên.": "The photo in iPhone Photos is replaced by the denoised version, as with an edit in the Photos app. iOS asks before allowing the change. To get the original back: open the photo in Photos, Edit, Revert.",
+        "Bản đã khử nhiễu được lưu thành ảnh mới; ảnh gốc giữ nguyên.": "The denoised version is saved as a new photo; the original stays as it is.",
+        "Không sửa được ảnh này.": "Couldn't edit this photo.",
+        "Đã áp vào ảnh gốc. Hoàn nguyên được trong app Ảnh.": "Applied to the original. You can revert it in the Photos app.",
+        "Chưa sửa ảnh gốc: %@": "The original wasn't changed: %@",
+        "Đã áp khử nhiễu vào %@ ảnh gốc.": "Denoised %@ originals.",
+        "%@ ảnh gần như không có nhiễu hoặc không sửa được.": "%@ photos had almost no noise or couldn't be edited.",
+        "%@ ảnh không nằm trong Ảnh của iPhone hoặc là RAW, hãy dùng Lưu ảnh mới cho chúng.": "%@ photos aren't in iPhone Photos or are RAW; use New photo for them.",
+        "Tối đa 30 ảnh. Style được áp thẳng vào ảnh trong Ảnh, như khi sửa trong app Ảnh; iOS hỏi một lần trước khi cho sửa. Muốn lấy lại bản gốc: mở ảnh trong app Ảnh, Sửa, Hoàn nguyên.": "Up to 30 photos. The style is applied to the photos in Photos, as with an edit in the Photos app; iOS asks once before allowing it. To get an original back: open it in Photos, Edit, Revert.",
+        "Đã áp style %@ vào %@/%@ ảnh gốc.": "Applied style %@ to %@/%@ originals.",
         "Ánh sáng đẹp nhất": "Best light",
         "Tốt nhất": "Best",
         "Thư viện": "Library",

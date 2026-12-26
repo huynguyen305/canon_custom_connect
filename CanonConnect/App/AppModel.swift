@@ -70,6 +70,13 @@ struct FocusMark: Equatable {
 }
 
 /// Ties the camera link, Canon session, capture pipeline and looks together for the UI.
+/// The newest live view frame, kept apart from `AppModel` so that 30 frames a second redraw
+/// only the picture, not every screen that watches the app's state.
+@MainActor
+final class LiveFeed: ObservableObject {
+    @Published var image: CGImage?
+}
+
 @MainActor
 final class AppModel: ObservableObject {
     @Published var status = tr("Chưa kết nối")
@@ -83,13 +90,35 @@ final class AppModel: ObservableObject {
         }
     }
     @Published private(set) var session: CanonEOSSession?
-    @Published private(set) var liveImage: CGImage?
+    let feed = LiveFeed()
+    /// Width / height of the live view frames; changes only when the frame size does.
+    @Published private(set) var liveAspect: CGFloat = 1.5
+    /// Whether a live view frame is showing; changes only when that flips.
+    @Published private(set) var hasLiveImage = false
+    private(set) var liveImage: CGImage? {
+        get { feed.image }
+        set {
+            feed.image = newValue
+            let has = newValue != nil
+            if has != hasLiveImage { hasLiveImage = has }
+            if let f = newValue {
+                let a = CGFloat(f.width) / CGFloat(max(f.height, 1))
+                if abs(a - liveAspect) > 0.01 { liveAspect = a }
+            }
+        }
+    }
+    /// A styled frame is being rendered; newer frames are dropped meanwhile instead of queueing.
+    private var styling = false
+    /// The app is in the background or another app covers it.
+    private(set) var isInBackground = false
+    /// Live view was on when the app left the screen, so it comes back with the app.
+    private var resumeLiveView = false
     @Published var previewLook = true
     @Published var grid: GridStyle = .thirds
     @Published var tapAction: TapAction = .focus
     @Published private(set) var isRecording = false
     @Published private(set) var recordingStartedAt: Date?
-    @Published var selectedTab: AppTab = .gallery
+    @Published var selectedTab: AppTab = .gallery { didSet { updatePolling() } }
     @Published var captureMode: CaptureMode = .photo
     @Published private(set) var focusMark: FocusMark?
     /// Flip live view left to right (display only), like Canon's mirror button.
@@ -363,6 +392,7 @@ final class AppModel: ObservableObject {
         s.onLiveFrame = { [weak self] frame in self?.handleFrame(frame) }
         captures.attach(s)
         session = s
+        updatePolling()
         status = tr("Đã kết nối %@ qua %@", "\(transport.displayName)", "\(transport.kind.rawValue)")
         _ = await PhotoSaver.ensureAccess()
         await s.start()
@@ -441,11 +471,54 @@ final class AppModel: ObservableObject {
 
     // MARK: Live view
 
+    /// Shows a live view frame. With no style to preview, the camera's frame is shown as it is
+    /// (no extra rendering). A styled frame is rendered off the main thread, and if the previous
+    /// one is still rendering the frame is skipped rather than queued.
     private func handleFrame(_ frame: CGImage) {
-        var image = CIImage(cgImage: frame)
-        if previewLook { image = looks.apply(image) }
-        if isRecording { recorder.append(image) }
-        liveImage = ciContext.createCGImage(image, from: image.extent) ?? frame
+        let base = CIImage(cgImage: frame)
+        let styled = previewLook ? looks.apply(base) : base
+        if isRecording { recorder.append(styled) }
+        guard styled !== base else {
+            liveImage = frame
+            return
+        }
+        guard !styling else { return }
+        styling = true
+        let ctx = ciContext
+        Task { [weak self] in
+            let out = await Task.detached(priority: .userInitiated) { ctx.createCGImage(styled, from: styled.extent) }.value
+            guard let self else { return }
+            self.styling = false
+            self.liveImage = out ?? frame
+        }
+    }
+
+    // MARK: Power use
+
+    /// Called when the app moves to or from the background. Live view stops in the background
+    /// (unless recording) and starts again when the app comes back to the camera screen.
+    func scenePhaseChanged(background: Bool) {
+        guard background != isInBackground else { return }
+        isInBackground = background
+        if background {
+            if let s = session, s.isLiveViewOn, !isRecording {
+                resumeLiveView = true
+                Task { await s.stopLiveView() }
+            }
+        } else if resumeLiveView {
+            resumeLiveView = false
+            if let s = session, selectedTab == .capture, liveOutput != .camera {
+                let o = liveOutput
+                Task { await s.setLiveOutput(o) }
+            }
+        }
+        updatePolling()
+    }
+
+    /// The camera is asked for news quickly while its screen is open, less often elsewhere.
+    /// New photos still arrive on other tabs, about a second later at most.
+    private func updatePolling() {
+        session?.idle = isInBackground || selectedTab != .capture
     }
 
     func toggleRecording() async {

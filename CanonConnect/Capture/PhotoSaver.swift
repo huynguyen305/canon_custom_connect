@@ -2,6 +2,7 @@ import Foundation
 import Photos
 import UIKit
 import UniformTypeIdentifiers
+import AVFoundation
 import EOSCore
 
 /// Writes shots into the system Photos library and returns the new asset's id,
@@ -132,6 +133,17 @@ enum PhotosLibrary {
         }
     }
 
+    /// A video in Photos, ready for the system player (downloads from iCloud if needed).
+    static func playerItem(_ id: String) async -> AVPlayerItem? {
+        guard let a = asset(id) else { return nil }
+        let opts = PHVideoRequestOptions()
+        opts.isNetworkAccessAllowed = true
+        opts.deliveryMode = .automatic
+        return await withCheckedContinuation { (c: CheckedContinuation<AVPlayerItem?, Never>) in
+            PHImageManager.default().requestPlayerItem(forVideo: a, options: opts) { item, _ in c.resume(returning: item) }
+        }
+    }
+
     /// Writes the asset's original file (the JPEG, CR3 or video the camera made) to `url`.
     static func export(_ id: String, kind: CapturedFileKind, to url: URL) async -> Bool {
         guard let a = asset(id) else { return false }
@@ -142,7 +154,8 @@ enum PhotosLibrary {
         } else if kind == .raw {
             pick = all.first { $0.type == .alternatePhoto } ?? all.first { $0.type == .photo }
         } else {
-            pick = all.first { $0.type == .photo } ?? all.first { $0.type == .fullSizePhoto }
+            // The current version: an edited photo has its edit in fullSizePhoto.
+            pick = all.first { $0.type == .fullSizePhoto } ?? all.first { $0.type == .photo }
         }
         guard let res = pick else { return false }
         // Written beside the target and moved in when complete, so nobody sees a partial file.

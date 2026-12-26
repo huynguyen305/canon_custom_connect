@@ -1,4 +1,5 @@
 import SwiftUI
+import AVKit
 import ImageIO
 import UIKit
 import EOSCore
@@ -465,9 +466,18 @@ struct PhoneViewer: View {
                             busy = false
                         }
                     } label: {
-                        if busy { ProgressView() } else { Label(tr("Chỉnh RAW"), systemImage: "slider.horizontal.3") }
+                        if busy {
+                            ProgressView().tint(.black)
+                        } else {
+                            Label(tr("Chỉnh RAW"), systemImage: "slider.horizontal.3")
+                                .foregroundStyle(.black)
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
                     }
+                    // The bar tints everything white; a filled button needs dark text on it.
                     .buttonStyle(.borderedProminent)
+                    .tint(.white)
                     .disabled(busy)
                 }
             }
@@ -511,28 +521,82 @@ private struct LargeImage: View {
     @Binding var zoomed: Bool
     var onDismiss: () -> Void
     @State private var image: UIImage?
+    @State private var loaded = false
+    @State private var openingVideo = false
+    @EnvironmentObject var captures: CaptureCoordinator
 
     var body: some View {
         ZStack {
             if let image {
                 ZoomablePhoto(image: image, zoomed: $zoomed, onDismiss: onDismiss)
-            } else if item.kind == .video && !item.inPhotos {
-                Label(tr("Video: mở bằng nút chia sẻ"), systemImage: "video")
-                    .font(.footnote).foregroundStyle(.white)
-            } else {
+            } else if !loaded {
                 ProgressView().tint(.white)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay {
-            if item.kind == .video && image != nil {
-                Image(systemName: "play.circle.fill").font(.system(size: 56)).foregroundStyle(.white.opacity(0.85))
-                    .allowsHitTesting(false)
+            if item.kind == .video {
+                Button { play() } label: {
+                    if openingVideo {
+                        ProgressView().tint(.white).scaleEffect(1.6)
+                    } else {
+                        Image(systemName: "play.circle.fill").font(.system(size: 64)).foregroundStyle(.white.opacity(0.9))
+                            .shadow(radius: 4)
+                    }
+                }
+                .disabled(openingVideo)
+                .accessibilityLabel(tr("Phát video"))
             }
         }
-        .task(id: item.id) {
+        .task(id: "\(item.id)-\(captures.editStamps[item.id] ?? 0)") {
             image = await Thumbnail.image(for: item, maxPixel: 2400)
+            loaded = true
         }
+    }
+
+    /// Plays the video in iOS's own player (controls, AirPlay, picture in picture).
+    private func play() {
+        openingVideo = true
+        Task {
+            await NativeVideo.play(item)
+            openingVideo = false
+        }
+    }
+}
+
+/// Opens a video in AVPlayerViewController, presented full screen like the Photos app.
+@MainActor
+enum NativeVideo {
+    static func play(_ item: CapturedItem) async {
+        let playerItem: AVPlayerItem?
+        if item.hasLocalFile {
+            playerItem = AVPlayerItem(url: item.url)
+        } else if let id = item.assetID {
+            playerItem = await PhotosLibrary.playerItem(id)
+        } else {
+            playerItem = nil
+        }
+        guard let playerItem else {
+            DebugLog.note("Video: nothing to play for \(item.name)")
+            return
+        }
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        let player = AVPlayer(playerItem: playerItem)
+        let vc = AVPlayerViewController()
+        vc.player = player
+        vc.allowsPictureInPicturePlayback = true
+        vc.modalPresentationStyle = .fullScreen
+        guard let top = topController() else { return }
+        top.present(vc, animated: true) { player.play() }
+    }
+
+    private static func topController() -> UIViewController? {
+        let window = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.windows.first { $0.isKeyWindow } }
+            .first
+        var vc = window?.rootViewController
+        while let next = vc?.presentedViewController { vc = next }
+        return vc
     }
 }
 
@@ -566,7 +630,7 @@ struct Thumbnail: View {
                 ExifBadge(text: exif.replacingOccurrences(of: "   ", with: " "), compact: true).padding(2)
             }
         }
-        .task(id: item.id) {
+        .task(id: "\(item.id)-\(captures.editStamps[item.id] ?? 0)") {
             image = await Self.image(for: item, maxPixel: 300)
             if showExif, item.kind != .video { exif = await captures.exifLine(for: item, fetch: false) }
         }
