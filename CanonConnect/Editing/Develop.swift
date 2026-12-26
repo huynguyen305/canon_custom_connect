@@ -62,6 +62,7 @@ struct RAWAdjustments: Equatable, Codable {
     /// The app's own multi-scale denoise, 0 = off. See `ProDenoise`.
     var denoise: Float = 0
     var denoiseDetail: Float = 0.5
+    var denoiseColor: Float = 0.3
     var lensCorrection = true
     /// Adds the colour style chosen in the Style tab on top.
     var applyStyle = false
@@ -90,7 +91,8 @@ struct RAWAdjustments: Equatable, Codable {
 
 /// RAW development with Core Image's RAW engine (CIRAWFilter, iOS 15+; Apple lists the EOS RP).
 enum RAWDeveloper {
-    static func develop(url: URL, _ a: RAWAdjustments, scale: Float, iso: Int?, style: ((CIImage) -> CIImage)?) -> CIImage? {
+    static func develop(url: URL, _ a: RAWAdjustments, scale: Float, iso: Int?, style: ((CIImage) -> CIImage)?,
+                        noise: NoiseAnalysis? = nil, decodeOnly: Bool = false) -> CIImage? {
         guard let raw = CIRAWFilter(imageURL: url) else { return nil }
         raw.scaleFactor = scale
         raw.exposure = a.exposure
@@ -103,13 +105,24 @@ enum RAWDeveloper {
         if raw.isLensCorrectionSupported { raw.isLensCorrectionEnabled = a.lensCorrection }
         guard let decoded = raw.outputImage else { return nil }
         var img = decoded
+        if decodeOnly { return img }
 
         if a.denoise > 0 {
-            img = ProDenoise.apply(img, iso: iso ?? 6400, strength: a.denoise, detail: a.denoiseDetail, scale: CGFloat(scale))
+            img = ProDenoise.apply(img, iso: iso ?? 6400, strength: a.denoise, detail: a.denoiseDetail,
+                                   color: a.denoiseColor, analysis: noise, scale: CGFloat(scale))
         }
         img = finish(img, a)
         if a.applyStyle, let style { img = style(img) }
         return img
+    }
+
+    /// Measures this RAW file's noise at full resolution (centre crop), as it looks right after
+    /// decoding with these settings, i.e. where the denoiser works.
+    static func measureNoise(url: URL, _ a: RAWAdjustments, context: CIContext) -> NoiseAnalysis? {
+        var plain = a
+        plain.denoise = 0
+        guard let img = develop(url: url, plain, scale: 1, iso: nil, style: nil, decodeOnly: true) else { return nil }
+        return NoiseAnalysis.analyze(img, context: context)
     }
 
     /// Tone and colour steps shared by RAW and JPEG editing.
@@ -252,15 +265,108 @@ struct Histogram {
 
 // MARK: - Denoise
 
+/// Starting values per ISO, from ISO 6400 up. Based on common Lightroom practice for high-ISO
+/// files (luminance NR around 30 to 50 at ISO 6400, about 50 at 12800, 60 to 80 beyond, with
+/// Detail kept at 50 to 80 so fine texture survives; colour noise mostly matters from ISO 25600).
+/// Strength 0.5 means "remove exactly the measured noise"; lower keeps more grain.
+struct DenoisePreset: Equatable {
+    var strength: Float
+    var detail: Float
+    var color: Float
+
+    private static let table: [(iso: Double, p: DenoisePreset)] = [
+        (3200, DenoisePreset(strength: 0.0, detail: 0.75, color: 0.2)),
+        (6400, DenoisePreset(strength: 0.4, detail: 0.72, color: 0.3)),
+        (12800, DenoisePreset(strength: 0.5, detail: 0.64, color: 0.42)),
+        (25600, DenoisePreset(strength: 0.6, detail: 0.56, color: 0.55)),
+        (51200, DenoisePreset(strength: 0.72, detail: 0.5, color: 0.66)),
+        (102400, DenoisePreset(strength: 0.82, detail: 0.45, color: 0.75)),
+    ]
+
+    /// Interpolated on a log scale (each ISO stop is one step).
+    static func forISO(_ iso: Int) -> DenoisePreset {
+        let x = log2(Double(max(iso, 100)))
+        let pts = table.map { (log2($0.iso), $0.p) }
+        if x <= pts[0].0 { return pts[0].1 }
+        if x >= pts[pts.count - 1].0 { return pts[pts.count - 1].1 }
+        for i in 1..<pts.count where x <= pts[i].0 {
+            let (x0, a) = pts[i - 1], (x1, b) = pts[i]
+            let t = Float((x - x0) / (x1 - x0))
+            return DenoisePreset(strength: a.strength + (b.strength - a.strength) * t,
+                                 detail: a.detail + (b.detail - a.detail) * t,
+                                 color: a.color + (b.color - a.color) * t)
+        }
+        return pts[pts.count - 1].1
+    }
+}
+
+/// Noise measured on a 100% crop of the photo itself, so the denoiser removes this photo's
+/// actual noise instead of a guess from its ISO.
+/// - Noise level: median absolute value of the finest detail band divided by 0.6745 (the
+///   standard robust estimate for Gaussian noise; edges barely move a median).
+/// - Per band, a BayesShrink threshold: noise variance / signal spread. Bands full of real
+///   detail get a small threshold (detail kept), flat noisy bands a large one.
+struct NoiseAnalysis: Equatable {
+    /// Noise in the finest band, display values 0...1, at full resolution.
+    var sigma: Float
+    /// Soft thresholds for the four bands, finest first, at full resolution.
+    var thresholds: [Float]
+
+    static func analyze(_ image: CIImage, context: CIContext) -> NoiseAnalysis? {
+        let side: CGFloat = min(512, image.extent.width, image.extent.height)
+        guard side >= 64 else { return nil }
+        let rect = CGRect(x: image.extent.midX - side / 2, y: image.extent.midY - side / 2, width: side, height: side).integral
+        let crop = image.cropped(to: rect).applyingFilter("CILinearToSRGBToneCurve")
+        let bands = ProDenoise.bands(of: crop, scale: 1)
+        guard let fine = luma(bands[0], context: context, rect: rect) else { return nil }
+        var absFine = fine.map { abs($0) }
+        let sigma1 = median(&absFine) / 0.6745
+        guard sigma1 > 0.0002 else { return NoiseAnalysis(sigma: sigma1, thresholds: [0, 0, 0, 0]) }
+        let ratios = ProDenoise.noiseRatios(context: context)
+        var thresholds: [Float] = []
+        for (k, band) in bands.enumerated() {
+            let values = k == 0 ? fine : (luma(band, context: context, rect: rect) ?? [])
+            guard !values.isEmpty else { thresholds.append(0); continue }
+            let sigmaK = sigma1 * ratios[k] / ratios[0]
+            let variance = values.reduce(0) { $0 + $1 * $1 } / Float(values.count)
+            let signal = sqrt(max(variance - sigmaK * sigmaK, 1e-10))
+            thresholds.append(min(4 * sigmaK, sigmaK * sigmaK / signal))
+        }
+        return NoiseAnalysis(sigma: sigma1, thresholds: thresholds)
+    }
+
+    /// Luminance of a band image as floats (bands keep negative values).
+    static func luma(_ image: CIImage, context: CIContext, rect: CGRect) -> [Float]? {
+        let w = Int(rect.width), h = Int(rect.height)
+        var px = [Float](repeating: 0, count: w * h * 4)
+        px.withUnsafeMutableBytes { buf in
+            context.render(image, toBitmap: buf.baseAddress!, rowBytes: w * 16, bounds: rect,
+                           format: .RGBAf, colorSpace: nil)
+        }
+        var out = [Float](repeating: 0, count: w * h)
+        for i in 0..<(w * h) {
+            out[i] = 0.2126 * px[i * 4] + 0.7152 * px[i * 4 + 1] + 0.0722 * px[i * 4 + 2]
+        }
+        return out
+    }
+
+    private static func median(_ v: inout [Float]) -> Float {
+        guard !v.isEmpty else { return 0 }
+        v.sort()
+        return v[v.count / 2]
+    }
+}
+
 /// Noise reduction for high-ISO photos, built from Core Image steps:
 /// 1. Colour noise: the colour part of the picture is smoothed while its brightness stays sharp.
-/// 2. Brightness noise: the picture is split into detail bands (fine to coarse, like a wavelet
-///    transform). In each band, small swings are treated as noise and shrunk toward zero (soft
-///    thresholding), while larger swings (edges, texture) are kept. The threshold follows the
-///    ISO, the Strength slider and, for the finest band, the Detail slider.
+/// 2. Brightness noise: the picture is split into four detail bands (fine to coarse, like a
+///    wavelet transform). In each band, swings smaller than the band's threshold are treated as
+///    noise and shrunk toward zero (soft thresholding); larger swings (edges, texture) are kept.
+///    Thresholds come from `NoiseAnalysis` when the photo was measured, else from the ISO.
 /// Works in display (gamma) values so shadows, where noise shows most, get their share.
 enum ProDenoise {
     private static let luma = "vec3(0.2126, 0.7152, 0.0722)"
+    static let radii: [CGFloat] = [1, 2, 4, 8]
 
     private static let chromaKernel = CIColorKernel(source: """
     kernel vec4 chromaMerge(__sample a, __sample b) {
@@ -279,52 +385,104 @@ enum ProDenoise {
     }
     """)
 
-    /// Default strength for a given ISO: off up to 3200, rising to full at 25600.
-    static func suggestedStrength(iso: Int) -> Float {
-        guard iso > 3200 else { return 0 }
-        return Float(min(1, max(0.3, log2(Double(iso) / 3200) / 3)))
+    private static let differenceKernel = CIColorKernel(source: """
+    kernel vec4 bandDiff(__sample fine, __sample coarse) {
+        return vec4(fine.rgb - coarse.rgb, 1.0);
+    }
+    """)
+
+    /// Kept for callers that only know the ISO.
+    static func suggestedStrength(iso: Int) -> Float { DenoisePreset.forISO(iso).strength }
+
+    static func blur(_ i: CIImage, _ r: CGFloat, scale s: CGFloat, extent: CGRect) -> CIImage {
+        i.clampedToExtent().applyingGaussianBlur(sigma: Double(max(0.5, r * s))).cropped(to: extent)
     }
 
-    static func apply(_ input: CIImage, iso: Int, strength: Float, detail: Float, scale: CGFloat = 1) -> CIImage {
+    /// The four detail bands (finest first), as used by the denoiser.
+    static func bands(of image: CIImage, scale: CGFloat) -> [CIImage] {
+        let extent = image.extent
+        var levels = [image]
+        for r in radii { levels.append(blur(image, r, scale: scale, extent: extent)) }
+        return (0..<radii.count).map { k in
+            differenceKernel?.apply(extent: extent, arguments: [levels[k], levels[k + 1]]) ?? image
+        }
+    }
+
+    private static var cachedRatios: [Float]?
+
+    /// How much of pure white noise each band keeps, measured once on random noise. Lets the
+    /// noise measured in the finest band be carried over to the coarser ones.
+    static func noiseRatios(context: CIContext) -> [Float] {
+        if let cachedRatios { return cachedRatios }
+        let rect = CGRect(x: 0, y: 0, width: 256, height: 256)
+        let noise = CIFilter.randomGenerator().outputImage?.cropped(to: rect)
+            .applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+                                                          "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 1)])
+        var ratios: [Float] = [0.6, 0.3, 0.15, 0.075]
+        if let noise, let base = NoiseAnalysis.luma(noise, context: context, rect: rect) {
+            let mean = base.reduce(0, +) / Float(base.count)
+            let std0 = sqrt(base.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Float(base.count))
+            let measured = bands(of: noise, scale: 1).compactMap { NoiseAnalysis.luma($0, context: context, rect: rect) }
+            if measured.count == 4, std0 > 0 {
+                ratios = measured.map { b in sqrt(b.reduce(0) { $0 + $1 * $1 } / Float(b.count)) / std0 }
+            }
+        }
+        cachedRatios = ratios
+        return ratios
+    }
+
+    /// - Parameters:
+    ///   - strength: 0...1; 0.5 removes the measured noise, more smooths further.
+    ///   - detail: 0...1; protects the finest band (texture, eyelashes).
+    ///   - color: 0...1; how far colour noise is smoothed.
+    ///   - analysis: this photo's measured noise; nil falls back to an ISO estimate.
+    ///   - scale: < 1 for downscaled previews (they average pixels and show less noise).
+    static func apply(_ input: CIImage, iso: Int, strength: Float, detail: Float, color: Float? = nil,
+                      analysis: NoiseAnalysis? = nil, scale: CGFloat = 1) -> CIImage {
         guard strength > 0 else { return input }
         let extent = input.extent
         let s = CGFloat(max(0.05, min(1, scale)))
-        // Noise level in display values; a downscaled preview averages pixels and has less.
-        let sigma = Float(0.0035 * sqrt(Double(max(iso, 100)) / 100) * Double(s)) * (0.4 + 1.4 * strength)
+        let colorAmount = color ?? DenoisePreset.forISO(iso).color
+        let gain = 0.3 + 1.4 * strength
+
+        // Thresholds at full resolution, then scaled to this rendering.
+        var t: [Float]
+        if let analysis, analysis.thresholds.count == 4 {
+            t = analysis.thresholds
+        } else {
+            let sigma = Float(0.0035 * sqrt(Double(max(iso, 100)) / 100))
+            t = [sigma, sigma * 0.7, sigma * 0.45, sigma * 0.3]
+        }
+        t = t.enumerated().map { k, v in v * gain * Float(s) * (k == 0 ? (1 - 0.6 * detail) : 1) }
 
         var img = input.applyingFilter("CILinearToSRGBToneCurve")
 
         guard let chroma = chromaKernel, let band = bandKernel else {
             let nr = CIFilter.noiseReduction()
             nr.inputImage = img
-            nr.noiseLevel = sigma * 2
+            nr.noiseLevel = t[0] * 2
             nr.sharpness = 0.4 + detail
             return (nr.outputImage ?? img).applyingFilter("CISRGBToneCurveToLinear").cropped(to: extent)
         }
 
-        func blur(_ i: CIImage, _ r: CGFloat) -> CIImage {
-            i.clampedToExtent().applyingGaussianBlur(sigma: Double(max(0.5, r * s))).cropped(to: extent)
-        }
-
         // 1. Colour noise.
-        let cr = 2 + 6 * CGFloat(strength)
-        if let merged = chroma.apply(extent: extent, arguments: [img, blur(img, cr)]) { img = merged }
+        if colorAmount > 0 {
+            let cr = 1.5 + 8 * CGFloat(colorAmount)
+            if let merged = chroma.apply(extent: extent, arguments: [img, blur(img, cr, scale: s, extent: extent)]) { img = merged }
+        }
 
         // 2. Brightness noise, four bands.
-        let radii: [CGFloat] = [1, 2, 4, 8]
-        let weights: [Float] = [1.0 - 0.55 * detail, 0.7, 0.45, 0.3]
         var levels = [img]
-        for r in radii { levels.append(blur(img, r)) }
+        for r in radii { levels.append(blur(img, r, scale: s, extent: extent)) }
         var acc = levels[radii.count]
         for k in stride(from: radii.count, through: 1, by: -1) {
-            let t = sigma * weights[k - 1]
-            if let next = band.apply(extent: extent, arguments: [levels[k - 1], levels[k], acc, t]) { acc = next }
+            if let next = band.apply(extent: extent, arguments: [levels[k - 1], levels[k], acc, t[k - 1]]) { acc = next }
         }
         var out = acc
-        if detail > 0.3 {
+        if detail > 0.4 {
             let sharpen = CIFilter.sharpenLuminance()
             sharpen.inputImage = out
-            sharpen.sharpness = (detail - 0.3) * 0.5
+            sharpen.sharpness = (detail - 0.4) * 0.6
             out = sharpen.outputImage ?? out
         }
         return out.applyingFilter("CISRGBToneCurveToLinear").cropped(to: extent)
@@ -380,7 +538,7 @@ struct PhotoMeta {
         let type = source.flatMap { CGImageSourceGetType($0) as String? }
 
         headline = [model, lens].compactMap { $0 }.joined(separator: " · ")
-        summary = [focal, fnum, shutter, iso.map { "ISO \($0)" }, bias].compactMap { $0 }.joined(separator: "   ")
+        summary = [iso.map { "ISO \($0)" }, shutter, fnum, focal, bias].compactMap { $0 }.joined(separator: "   ")
 
         func rows(_ pairs: [(String, String?)]) -> [Row] { pairs.compactMap { p in p.1.map { Row(label: p.0, value: $0) } } }
         let camera = rows([(tr("Máy ảnh"), model), (tr("Ống kính"), lens), (tr("Tiêu cự"), focal),
@@ -413,6 +571,13 @@ struct PhotoMeta {
 
     static func read(data: Data, name: String, size: Int64?, fallbackDate: Date?) -> PhotoMeta {
         PhotoMeta(source: CGImageSourceCreateWithData(data as CFData, nil), fileName: name, fileSize: size, fallbackDate: fallbackDate)
+    }
+
+    /// The Lightroom-style info line: ISO, shutter, aperture, focal length, compensation.
+    static func summaryLine(url: URL) -> String? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let line = PhotoMeta(source: src, fileName: url.lastPathComponent, fileSize: nil, fallbackDate: nil).summary
+        return line.isEmpty ? nil : line
     }
 
     static func iso(of url: URL) -> Int? {

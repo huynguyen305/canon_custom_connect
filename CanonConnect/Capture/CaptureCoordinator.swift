@@ -15,6 +15,8 @@ struct CapturedItem: Identifiable, Hashable {
     /// Set when the photo lives in the iPhone's Photos library and the app keeps no copy of its own.
     var assetID: String? = nil
     var name: String = ""
+    /// ISO, shutter, aperture line, when known without reading the file again.
+    var exif: String? = nil
 
     init(url: URL, kind: CapturedFileKind, date: Date) {
         self.id = url.path
@@ -24,13 +26,14 @@ struct CapturedItem: Identifiable, Hashable {
         self.name = url.lastPathComponent
     }
 
-    init(assetID: String, name: String, kind: CapturedFileKind, date: Date) {
+    init(assetID: String, name: String, kind: CapturedFileKind, date: Date, exif: String? = nil) {
         self.id = "ph:" + assetID
         self.url = CaptureCoordinator.cacheURL(assetID: assetID, name: name)
         self.kind = kind
         self.date = date
         self.assetID = assetID
         self.name = name
+        self.exif = exif
     }
 
     var isStyledCopy: Bool { name.contains("_style") }
@@ -43,6 +46,8 @@ struct PhotosLink: Codable, Hashable {
     let assetID: String
     let name: String
     let date: Date
+    /// Shooting info line, kept so the app needn't copy the file back from Photos to show it.
+    var exif: String? = nil
 }
 
 /// Pulls every new shot from the camera (JPEG first, RAW after), saves to Photos, and writes an
@@ -263,14 +268,36 @@ final class CaptureCoordinator: ObservableObject {
     private func adopt(url: URL, kind: CapturedFileKind, assetID: String?) {
         guard let assetID, PhotosLibrary.canRead else { return }
         let item = CapturedItem(assetID: assetID, name: url.lastPathComponent, kind: kind,
-                                date: items.first { $0.id == url.path }?.date ?? Self.exifDate(url) ?? Date())
+                                date: items.first { $0.id == url.path }?.date ?? Self.exifDate(url) ?? Date(),
+                                exif: PhotoMeta.summaryLine(url: url))
         let fm = FileManager.default
         try? fm.removeItem(at: item.url)
         if (try? fm.moveItem(at: url, to: item.url)) == nil { try? fm.removeItem(at: url) }
-        links.append(PhotosLink(assetID: assetID, name: item.name, date: item.date))
+        links.append(PhotosLink(assetID: assetID, name: item.name, date: item.date, exif: item.exif))
         saveLinks()
         if let i = items.firstIndex(where: { $0.id == url.path }) { items[i] = item } else { items.insert(item, at: 0) }
         Self.pruneCache()
+    }
+
+    private var exifLines: [String: String] = [:]
+
+    /// The info line for an item: stored, cached, read from the file, or (for an old Photos item)
+    /// read after copying it back once; then remembered.
+    func exifLine(for item: CapturedItem, fetch: Bool) async -> String? {
+        if let e = item.exif ?? exifLines[item.id] { return e }
+        var line: String?
+        if item.hasLocalFile {
+            line = PhotoMeta.summaryLine(url: item.url)
+        } else if fetch, item.inPhotos, let url = await ensureLocal(item) {
+            line = PhotoMeta.summaryLine(url: url)
+        }
+        guard let line else { return nil }
+        exifLines[item.id] = line
+        if let id = item.assetID, let i = links.firstIndex(where: { $0.assetID == id }) {
+            links[i].exif = line
+            saveLinks()
+        }
+        return line
     }
 
     /// Makes sure the item's file exists on disk (copies it back from Photos if needed).
@@ -460,7 +487,7 @@ final class CaptureCoordinator: ObservableObject {
         }
         list += links.map {
             CapturedItem(assetID: $0.assetID, name: $0.name,
-                         kind: CapturedFileKind.classify(name: $0.name, format: nil), date: $0.date)
+                         kind: CapturedFileKind.classify(name: $0.name, format: nil), date: $0.date, exif: $0.exif)
         }
         items = list.sorted { $0.date > $1.date }
     }

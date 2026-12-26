@@ -82,10 +82,20 @@ struct RAWEditView: View {
                 Section {
                     slider(tr("Mức khử nhiễu"), $editor.adjustments.denoise, 0...1)
                     slider(tr("Giữ chi tiết"), $editor.adjustments.denoiseDetail, 0...1)
+                    slider(tr("Nhiễu màu"), $editor.adjustments.denoiseColor, 0...1)
+                    HStack {
+                        if let n = editor.noise {
+                            Text(tr("Nhiễu đo được: %@", String(format: "%.1f%%", n.sigma * 100))).font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            Text(tr("Đang đo nhiễu…")).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button(tr("Gợi ý theo ISO")) { editor.suggestDenoise() }.buttonStyle(.borderless)
+                    }
                 } header: {
                     Text(editor.iso.map { tr("Khử nhiễu chuyên sâu · ISO %@", "\($0)") } ?? tr("Khử nhiễu chuyên sâu"))
                 } footer: {
-                    Text(tr("Tách ảnh thành nhiều lớp chi tiết, làm mịn nhiễu màu và nhiễu sáng nhưng giữ cạnh. Ảnh trên ISO 6400 được bật sẵn. Giữ ngón tay trên ảnh để so với bản gốc."))
+                    Text(tr("App đo nhiễu thật của ảnh này ở 100% rồi chỉ làm mịn đúng mức nhiễu đó ở từng lớp chi tiết, nên giữ được nhiều chi tiết nhất. Từ ISO 6400 trở lên được bật sẵn với mức hợp với ISO. Mức 50% là bỏ đúng lượng nhiễu đo được. Giữ ngón tay trên ảnh để so với bản gốc."))
                 }
                 Section(tr("Ống kính")) {
                     Toggle(tr("Sửa méo và tối góc ống kính"), isOn: $editor.adjustments.lensCorrection)

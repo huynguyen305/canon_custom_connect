@@ -41,12 +41,14 @@ struct ZoomablePhoto: View {
     private var magnify: some Gesture {
         MagnificationGesture()
             .onChanged { v in
+                // Lock paging from the first moment of a pinch, so two fingers never slide
+                // to the next photo.
+                zoomed = true
                 scale = min(6, max(1, baseScale * v))
-                zoomed = scale > 1.01
             }
             .onEnded { _ in
                 baseScale = scale
-                if scale <= 1.01 { withAnimation(.spring(response: 0.3)) { reset() } }
+                if scale <= 1.01 { withAnimation(.spring(response: 0.3)) { reset() } } else { zoomed = true }
             }
     }
 
@@ -81,6 +83,96 @@ struct ZoomablePhoto: View {
     }
 }
 
+// MARK: - Shooting info overlay
+
+enum ExifDisplay {
+    static let viewerKey = "exifOverlay"
+    static let thumbsKey = "exifOnThumbs"
+}
+
+/// Lightroom-style line of ISO, shutter speed, aperture (and focal length, compensation).
+struct ExifBadge: View {
+    let text: String
+    var compact = false
+
+    var body: some View {
+        Text(text)
+            .font(compact ? .system(size: 8, weight: .semibold, design: .monospaced)
+                          : .system(.caption, design: .monospaced).weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .foregroundStyle(.white)
+            .padding(.horizontal, compact ? 3 : 8).padding(.vertical, compact ? 1 : 4)
+            .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: compact ? 3 : 6))
+    }
+}
+
+// MARK: - Pager
+
+/// Swipe between photos. Unlike a paging TabView, it only moves for a one-way sideways drag and
+/// never while a photo is zoomed or being pinched (`locked`), so zooming can't slide to the next
+/// photo. Only the photo on screen and its two neighbours are built.
+struct PhotoPager<Item: Identifiable, Page: View>: View where Item.ID == String {
+    let items: [Item]
+    @Binding var selection: String
+    @Binding var locked: Bool
+    let page: (Item) -> Page
+
+    @State private var dragX: CGFloat = 0
+    @State private var horizontal: Bool?
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let idx = items.firstIndex { $0.id == selection } ?? 0
+            let lo = max(0, idx - 1), hi = min(items.count - 1, idx + 1)
+            ZStack {
+                if !items.isEmpty {
+                    ForEach(Array(items[lo...hi])) { item in
+                        let i = items.firstIndex { $0.id == item.id } ?? idx
+                        page(item)
+                            .frame(width: w, height: geo.size.height)
+                            .offset(x: CGFloat(i - idx) * (w + 20) + dragX)
+                    }
+                }
+            }
+            .frame(width: w, height: geo.size.height)
+            .clipped()
+            .contentShape(Rectangle())
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 15)
+                    .onChanged { v in
+                        if locked {
+                            horizontal = false
+                            if dragX != 0 { withAnimation(.spring(response: 0.25)) { dragX = 0 } }
+                            return
+                        }
+                        if horizontal == nil { horizontal = abs(v.translation.width) > abs(v.translation.height) * 1.2 }
+                        guard horizontal == true else { return }
+                        var x = v.translation.width
+                        if (idx == 0 && x > 0) || (idx == items.count - 1 && x < 0) { x /= 3 }
+                        dragX = x
+                    }
+                    .onEnded { v in
+                        defer { horizontal = nil }
+                        guard horizontal == true, !locked else {
+                            withAnimation(.spring(response: 0.3)) { dragX = 0 }
+                            return
+                        }
+                        let t = v.translation.width, p = v.predictedEndTranslation.width
+                        var next = idx
+                        if (t < -w * 0.25 || p < -w * 0.5), idx < items.count - 1 { next = idx + 1 }
+                        if (t > w * 0.25 || p > w * 0.5), idx > 0 { next = idx - 1 }
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.9)) {
+                            dragX = 0
+                            selection = items[next].id
+                        }
+                    }
+            )
+        }
+    }
+}
+
 // MARK: - Grid pinch
 
 /// Pinch on a thumbnail grid to change how many photos fit across, as in the Photos app.
@@ -93,6 +185,13 @@ enum GridDensity {
         if scale > 1.15 { return steps[max(0, i - 1)] }
         if scale < 0.87 { return steps[min(steps.count - 1, i + 1)] }
         return current
+    }
+
+    /// While pinching: the step nearest to the starting count divided by the pinch scale, so the
+    /// grid rearranges as the fingers move, not only when they lift.
+    static func live(start: Int, scale: CGFloat) -> Int {
+        let target = Double(start) / Double(max(scale, 0.05))
+        return steps.min { abs(Double($0) - target) < abs(Double($1) - target) } ?? start
     }
 
     static func columns(_ n: Int) -> [GridItem] {
@@ -174,8 +273,11 @@ struct DenoiseView: View {
     @EnvironmentObject var captures: CaptureCoordinator
     @Environment(\.dismiss) private var dismiss
 
-    @State private var strength: Float = 0.6
-    @State private var detail: Float = 0.5
+    @State private var strength: Float = 0.5
+    @State private var detail: Float = 0.6
+    @State private var color: Float = 0.4
+    @State private var noise: NoiseAnalysis?
+    @State private var measured = false
     @State private var before: UIImage?
     @State private var after: UIImage?
     @State private var holding = false
@@ -203,6 +305,17 @@ struct DenoiseView: View {
                     Section {
                         slider(tr("Mức khử nhiễu"), $strength)
                         slider(tr("Giữ chi tiết"), $detail)
+                        slider(tr("Nhiễu màu"), $color)
+                        HStack {
+                            if let noise {
+                                Text(tr("Nhiễu đo được: %@", String(format: "%.1f%%", noise.sigma * 100)))
+                            } else {
+                                Text(measured ? tr("Không đo được nhiễu, dùng mức theo ISO.") : tr("Đang đo nhiễu…"))
+                            }
+                            Spacer()
+                            Button(tr("Gợi ý theo ISO")) { applyPreset() }.buttonStyle(.borderless)
+                        }
+                        .font(.caption).foregroundStyle(.secondary)
                     } header: {
                         Text(iso.map { "ISO \($0)" } ?? "")
                     } footer: {
@@ -225,11 +338,35 @@ struct DenoiseView: View {
             .toolbar { Button(tr("Xong")) { dismiss() } }
         }
         .onAppear {
-            strength = max(0.3, ProDenoise.suggestedStrength(iso: iso ?? 6400))
-            render()
+            applyPreset()
+            measure()
         }
         .onChange(of: strength) { _ in render() }
         .onChange(of: detail) { _ in render() }
+        .onChange(of: color) { _ in render() }
+    }
+
+    /// Starting values for this photo's ISO; the measured noise then sets the actual thresholds.
+    private func applyPreset() {
+        let p = DenoisePreset.forISO(iso ?? 6400)
+        strength = max(0.3, p.strength)
+        detail = p.detail
+        color = p.color
+        render()
+    }
+
+    private func measure() {
+        let url = url, ctx = context
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { () -> NoiseAnalysis? in
+                guard let full = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { return nil }
+                return NoiseAnalysis.analyze(full, context: ctx)
+            }.value
+            noise = result
+            measured = true
+            if let r = result { DebugLog.note("Noise \(url.lastPathComponent): sigma \(r.sigma), thresholds \(r.thresholds)") }
+            render()
+        }
     }
 
     private func crop() -> CIImage? {
@@ -242,13 +379,13 @@ struct DenoiseView: View {
 
     private func render() {
         renderTask?.cancel()
-        let s = strength, d = detail, iso = iso ?? 6400, url = url
+        let s = strength, d = detail, col = color, n = noise, iso = iso ?? 6400, url = url
         renderTask = Task {
             try? await Task.sleep(nanoseconds: 80_000_000)
             guard !Task.isCancelled, let c = crop() else { return }
             let ctx = context
             let (b, a) = await Task.detached(priority: .userInitiated) { () -> (UIImage?, UIImage?) in
-                let out = ProDenoise.apply(c, iso: iso, strength: s, detail: d)
+                let out = ProDenoise.apply(c, iso: iso, strength: s, detail: d, color: col, analysis: n)
                 let bi = ctx.createCGImage(c, from: c.extent).map(UIImage.init)
                 let ai = ctx.createCGImage(out, from: out.extent).map(UIImage.init)
                 return (bi, ai)
@@ -262,11 +399,11 @@ struct DenoiseView: View {
 
     private func save() {
         saving = true
-        let s = strength, d = detail, iso = iso ?? 6400, url = url, ctx = context
+        let s = strength, d = detail, col = color, n = noise, iso = iso ?? 6400, url = url, ctx = context
         Task {
             let data: Data? = await Task.detached(priority: .userInitiated) {
                 guard let full = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { return nil }
-                let out = ProDenoise.apply(full, iso: iso, strength: s, detail: d)
+                let out = ProDenoise.apply(full, iso: iso, strength: s, detail: d, color: col, analysis: n)
                 return RAWDeveloper.jpegData(out, context: ctx, heif: false, quality: 0.95, maxPixel: nil)
             }.value
             if let data {
@@ -342,7 +479,7 @@ struct RAWBatchView: View {
                     Picker(tr("Cỡ ảnh"), selection: $size) {
                         ForEach(SaveSize.allCases) { Text($0.label).tag($0) }
                     }
-                    Toggle(tr("Khử nhiễu ảnh trên ISO 6400"), isOn: $autoDenoise)
+                    Toggle(tr("Khử nhiễu ảnh từ ISO 6400"), isOn: $autoDenoise)
                 }
                 Section {
                     if let p = progress {
@@ -381,14 +518,21 @@ struct RAWBatchView: View {
                 guard let url = await captures.ensureLocal(item) else { continue }
                 var a = settings
                 let iso = PhotoMeta.iso(of: url)
-                if autoDenoise, let iso, iso > 6400, a.denoise == 0 {
-                    a.denoise = ProDenoise.suggestedStrength(iso: iso)
+                var noise: NoiseAnalysis?
+                if autoDenoise, let iso, iso >= 6400, a.denoise == 0 {
+                    let p = DenoisePreset.forISO(iso)
+                    a.denoise = p.strength
+                    a.denoiseDetail = p.detail
+                    a.denoiseColor = p.color
+                    a.luminanceNR = 0
+                    a.colorNR = 0.1
+                    noise = RAWDeveloper.measureNoise(url: url, a, context: context)
                 }
                 // Decode only as large as needed: faster for small sizes.
                 let scale = edge.map { Float(min(1, Double($0) / 6000)) } ?? 1
                 let style: (CIImage) -> CIImage = { [looks] in looks.apply($0) }
                 let data: Data? = autoreleasepool {
-                    guard let img = RAWDeveloper.develop(url: url, a, scale: max(scale, 0.2), iso: iso, style: style) else { return nil }
+                    guard let img = RAWDeveloper.develop(url: url, a, scale: max(scale, 0.2), iso: iso, style: style, noise: noise) else { return nil }
                     return RAWDeveloper.jpegData(img, context: context, heif: heif, quality: 0.92, maxPixel: edge)
                 }
                 if let data {

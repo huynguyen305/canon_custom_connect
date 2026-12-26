@@ -12,6 +12,8 @@ final class RAWEditor: ObservableObject {
     @Published private(set) var original: UIImage?
     @Published private(set) var histogram: Histogram?
     @Published private(set) var isRendering = false
+    /// This file's measured noise (full-resolution centre crop); drives the denoiser.
+    @Published private(set) var noise: NoiseAnalysis?
     let iso: Int?
     let asShotTemperature: Float
     let asShotTint: Float
@@ -29,12 +31,39 @@ final class RAWEditor: ObservableObject {
         asShotTint = raw?.neutralTint ?? 0
         adjustments.temperature = asShotTemperature
         adjustments.tint = asShotTint
-        // High-ISO files open with the denoiser already on.
-        if let iso, iso > 6400 {
-            adjustments.denoise = ProDenoise.suggestedStrength(iso: iso)
-            adjustments.luminanceNR = 0.1
-            adjustments.colorNR = 0.4
+        // From ISO 6400 up, files open with the denoiser on, set for this ISO, and Core Image's
+        // own noise reduction turned down so the two don't smear detail twice.
+        if let iso, iso >= 6400 {
+            let p = DenoisePreset.forISO(iso)
+            adjustments.denoise = p.strength
+            adjustments.denoiseDetail = p.detail
+            adjustments.denoiseColor = p.color
+            adjustments.luminanceNR = 0
+            adjustments.colorNR = 0.1
         }
+        measureNoise()
+    }
+
+    /// Measures the file's real noise in the background, then re-renders with it.
+    private func measureNoise() {
+        let url = url, adj = adjustments
+        Task { [weak self] in
+            let result = await Task.detached(priority: .utility) {
+                RAWDeveloper.measureNoise(url: url, adj, context: CIContext(options: [.cacheIntermediates: false]))
+            }.value
+            guard let self else { return }
+            self.noise = result
+            if let r = result { DebugLog.note("Noise \(url.lastPathComponent): sigma \(r.sigma), thresholds \(r.thresholds)") }
+            self.renderPreview()
+        }
+    }
+
+    /// Applies the starting values for this file's ISO (the Auto button of the denoise section).
+    func suggestDenoise() {
+        let p = DenoisePreset.forISO(iso ?? 6400)
+        adjustments.denoise = max(p.strength, 0.3)
+        adjustments.denoiseDetail = p.detail
+        adjustments.denoiseColor = p.color
     }
 
     private var style: (CIImage) -> CIImage { { [looks] in looks.apply($0) } }
@@ -46,7 +75,7 @@ final class RAWEditor: ObservableObject {
             try? await Task.sleep(nanoseconds: 60_000_000) // debounce slider drags
             guard let self, !Task.isCancelled else { return }
             self.isRendering = true
-            if let image = RAWDeveloper.develop(url: self.url, adj, scale: 0.25, iso: self.iso, style: self.style),
+            if let image = RAWDeveloper.develop(url: self.url, adj, scale: 0.25, iso: self.iso, style: self.style, noise: self.noise),
                let cg = self.context.createCGImage(image, from: image.extent) {
                 self.preview = UIImage(cgImage: cg)
                 self.histogram = Histogram(cg)
@@ -83,7 +112,7 @@ final class RAWEditor: ObservableObject {
 
     /// Full-resolution export, saved to Photos and shown in the Photos tab.
     func export(captures: CaptureCoordinator, heif: Bool = false) async throws -> String {
-        guard let image = RAWDeveloper.develop(url: url, adjustments, scale: 1, iso: iso, style: style),
+        guard let image = RAWDeveloper.develop(url: url, adjustments, scale: 1, iso: iso, style: style, noise: noise),
               let data = RAWDeveloper.jpegData(image, context: context, heif: heif, quality: 0.95, maxPixel: nil)
         else { throw CocoaError(.fileWriteUnknown) }
         let name = url.deletingPathExtension().lastPathComponent + (heif ? "_edit.heic" : "_edit.jpg")

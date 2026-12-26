@@ -8,6 +8,9 @@ struct SettingsView: View {
     @AppStorage(SaveSize.storageKey) private var saveSize = SaveSize.full.rawValue
     @EnvironmentObject var captures: CaptureCoordinator
     @AppStorage(StorageCleaner.autoKey) private var autoCleanup = true
+    @AppStorage(ExifDisplay.viewerKey) private var exifOverlay = true
+    @AppStorage(ExifDisplay.thumbsKey) private var exifOnThumbs = false
+    @AppStorage(SimilarGroups.thresholdKey) private var similarity = SimilarGroups.defaultThreshold
     @State private var usage: StorageCleaner.Usage?
     @State private var cleaning = false
     @State private var cleanMessage: String?
@@ -87,6 +90,19 @@ struct SettingsView: View {
                     }
                 } header: {
                     InfoHeader(title: tr("Ảnh"), info: tr("Áp dụng cho ảnh JPEG mới chụp và ảnh lưu từ thẻ, qua cáp hay Wi-Fi. Ảnh nhỏ lưu nhanh hơn và tốn ít dung lượng hơn; app vẫn giữ thông tin chụp (ngày, ống kính, thông số). RAW và video luôn giữ nguyên. Khi lưu RAW từ thẻ ở cỡ nhỏ, app dùng ảnh xem trước có sẵn trong RAW (khoảng 1,7MP) nên không tải cả tệp. Ở màn Thẻ, nút Lưu nguyên bản vẫn còn."))
+                }
+
+                Section {
+                    Toggle(tr("Hiện ISO, tốc độ, khẩu khi xem ảnh"), isOn: $exifOverlay)
+                    Toggle(tr("Hiện thông số trên hình nhỏ"), isOn: $exifOnThumbs)
+                    VStack(alignment: .leading) {
+                        Text(tr("Độ giống để gom nhóm ảnh")).font(.subheadline)
+                        Slider(value: $similarity, in: 0.2...0.9) {
+                            Text(tr("Độ giống"))
+                        } minimumValueLabel: { Text(tr("Chặt")).font(.caption2) } maximumValueLabel: { Text(tr("Lỏng")).font(.caption2) }
+                    }
+                } header: {
+                    InfoHeader(title: tr("Xem ảnh"), info: tr("Thông số chụp hiện ở góc ảnh như Lightroom. Hình nhỏ chỉ hiện thông số đã có sẵn, không tải lại tệp. Độ giống quyết định ảnh nào bị gom chung nhóm ở mục Ảnh giống nhau: chặt chỉ gom ảnh gần như y hệt, lỏng gom cả ảnh cùng cảnh khác bố cục."))
                 }
 
                 Section {

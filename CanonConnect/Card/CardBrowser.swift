@@ -407,6 +407,17 @@ final class CardBrowser: ObservableObject {
         return PhotoMeta(source: nil, fileName: entry.name, fileSize: entry.size, fallbackDate: entry.date)
     }
 
+    private var exifLines: [String: String] = [:]
+
+    /// ISO, shutter, aperture line for the viewer, read once per file.
+    func exifLine(_ entry: Entry) async -> String? {
+        if let l = exifLines[entry.id] { return l }
+        let line = await metadata(entry).summary
+        guard !line.isEmpty else { return nil }
+        exifLines[entry.id] = line
+        return line
+    }
+
     /// Keeps memory in check when the viewer moves on.
     func dropPreviews(except keep: Set<String>) {
         previews = previews.filter { keep.contains($0.key) }

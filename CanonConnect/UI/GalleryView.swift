@@ -37,8 +37,11 @@ struct GalleryView: View {
     @State private var cleanResult: String?
 
     @AppStorage(GridDensity.key) private var gridColumns = 4
+    @State private var pinchStart: Int?
     private var columns: [GridItem] { GridDensity.columns(gridColumns) }
     @State private var converting: [CapturedItem]?
+    @State private var comparing: [CapturedItem]?
+    @State private var findingSimilar = false
 
     private var days: [Day] {
         let visible = captures.items.filter { item in
@@ -85,10 +88,13 @@ struct GalleryView: View {
                 .dragSelect(enabled: selecting,
                             order: days.filter { expanded.contains($0.id) }.flatMap { $0.items.map(\.id) },
                             selection: $selected)
-                .simultaneousGesture(MagnificationGesture().onEnded { scale in
-                    let n = GridDensity.next(gridColumns, pinch: scale)
-                    if n != gridColumns { withAnimation(.easeInOut(duration: 0.25)) { gridColumns = n } }
-                })
+                .simultaneousGesture(MagnificationGesture()
+                    .onChanged { scale in
+                        if pinchStart == nil { pinchStart = gridColumns }
+                        let n = GridDensity.live(start: pinchStart ?? gridColumns, scale: scale)
+                        if n != gridColumns { withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { gridColumns = n } }
+                    }
+                    .onEnded { _ in pinchStart = nil })
                 .padding(.bottom, 80)
             }
             .navigationTitle(tr("Ảnh trên điện thoại"))
@@ -115,6 +121,9 @@ struct GalleryView: View {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
                         Toggle(tr("Tự lưu ảnh mới vào Ảnh"), isOn: $captures.saveToPhotos)
+                        Button { findingSimilar = true } label: {
+                            Label(tr("Tìm ảnh giống nhau"), systemImage: "square.stack.3d.up")
+                        }
                         Button {
                             cleaning = true
                             Task {
@@ -150,6 +159,12 @@ struct GalleryView: View {
                 Text(cleanResult ?? "")
             }
             .sheet(isPresented: $sharing) { ShareSheet(items: shareURLs) }
+            .sheet(isPresented: Binding(get: { comparing != nil }, set: { if !$0 { comparing = nil } })) {
+                CompareView(items: comparing ?? []).environmentObject(captures)
+            }
+            .sheet(isPresented: $findingSimilar) {
+                SimilarGroupsView(items: captures.items).environmentObject(captures)
+            }
             .sheet(isPresented: Binding(get: { converting != nil }, set: { if !$0 { converting = nil } })) {
                 RAWBatchView(items: converting ?? [])
                     .environmentObject(captures)
@@ -260,6 +275,11 @@ struct GalleryView: View {
                 }
                 .disabled(chosen.allSatisfy(\.inPhotos) || saving)
                 .accessibilityLabel(tr("Lưu vào Ảnh"))
+                let photos = chosen.filter { $0.kind != .video }
+                if photos.count >= 2 {
+                    Button { comparing = photos } label: { Image(systemName: "rectangle.split.1x2") }
+                        .accessibilityLabel(tr("So sánh"))
+                }
                 let raws = chosen.filter { $0.kind == .raw }
                 if !raws.isEmpty {
                     Button { converting = raws } label: { Image(systemName: "wand.and.stars") }
@@ -305,6 +325,8 @@ struct PhoneViewer: View {
     @State private var info: CapturedItem?
     @State private var denoising: (url: URL, iso: Int?)?
     @State private var currentISO: Int?
+    @State private var exifLine: String?
+    @AppStorage(ExifDisplay.viewerKey) private var showExif = true
 
     init(items: [CapturedItem], startID: String) {
         self.items = items
@@ -317,17 +339,18 @@ struct PhoneViewer: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            TabView(selection: $current) {
-                ForEach(shown) { i in
-                    LargeImage(item: i, zoomed: $zoomed) { dismiss() }.tag(i.id)
-                }
+            PhotoPager(items: shown, selection: $current, locked: $zoomed) { i in
+                LargeImage(item: i, zoomed: $zoomed) { dismiss() }
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .scrollDisabled(zoomed)
             .ignoresSafeArea()
         }
         .overlay(alignment: .top) { topBar }
-        .overlay(alignment: .bottom) { bottomBar }
+        .overlay(alignment: .bottom) {
+            VStack(alignment: .leading, spacing: 6) {
+                if showExif, let exifLine, !zoomed { ExifBadge(text: exifLine).padding(.horizontal) }
+                bottomBar
+            }
+        }
         .statusBarHidden()
         .sheet(isPresented: Binding(get: { shareURL != nil }, set: { if !$0 { shareURL = nil } })) {
             if let shareURL { ShareSheet(items: [shareURL]) }
@@ -420,9 +443,9 @@ struct PhoneViewer: View {
                             busy = false
                         }
                     } label: {
-                        Label((currentISO ?? 0) > 6400 ? tr("Khử nhiễu") : "", systemImage: "sparkles")
+                        Label((currentISO ?? 0) >= 6400 ? tr("Khử nhiễu") : "", systemImage: "sparkles")
                     }
-                    .tint((currentISO ?? 0) > 6400 ? .yellow : .white)
+                    .tint((currentISO ?? 0) >= 6400 ? .yellow : .white)
                     .accessibilityLabel(tr("Khử nhiễu"))
                     .disabled(busy)
                 }
@@ -450,6 +473,10 @@ struct PhoneViewer: View {
     /// ISO of the photo on screen, so the denoise button stands out above ISO 6400.
     private func readISO() async {
         currentISO = nil
+        exifLine = nil
+        if let item, item.kind != .video, showExif {
+            exifLine = await captures.exifLine(for: item, fetch: true)
+        }
         guard let item, item.kind == .jpeg || item.kind == .heif else { return }
         if item.hasLocalFile { currentISO = PhotoMeta.iso(of: item.url) }
     }
@@ -504,6 +531,9 @@ private struct LargeImage: View {
 struct Thumbnail: View {
     let item: CapturedItem
     @State private var image: UIImage?
+    @State private var exif: String?
+    @AppStorage(ExifDisplay.thumbsKey) private var showExif = false
+    @EnvironmentObject var captures: CaptureCoordinator
 
     var body: some View {
         Color.white.opacity(0.06)
@@ -523,7 +553,15 @@ struct Thumbnail: View {
                     .background(Color.black.opacity(0.6)).padding(3)
             }
         }
-        .task(id: item.id) { image = await Self.image(for: item, maxPixel: 300) }
+        .overlay(alignment: .topLeading) {
+            if showExif, let exif {
+                ExifBadge(text: exif.replacingOccurrences(of: "   ", with: " "), compact: true).padding(2)
+            }
+        }
+        .task(id: item.id) {
+            image = await Self.image(for: item, maxPixel: 300)
+            if showExif, item.kind != .video { exif = await captures.exifLine(for: item, fetch: false) }
+        }
     }
 
     /// From the file when the app has it, otherwise from Photos.

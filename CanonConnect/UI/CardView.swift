@@ -17,6 +17,7 @@ struct CardView: View {
     @State private var confirmDelete = false
 
     @AppStorage(GridDensity.key) private var gridColumns = 4
+    @State private var pinchStart: Int?
     private var columns: [GridItem] { GridDensity.columns(gridColumns) }
 
     var body: some View {
@@ -70,10 +71,13 @@ struct CardView: View {
                 .dragSelect(enabled: selecting,
                             order: card.days.filter { expanded.contains($0.id) }.flatMap { $0.entries.map(\.id) },
                             selection: $card.selected)
-                .simultaneousGesture(MagnificationGesture().onEnded { scale in
-                    let n = GridDensity.next(gridColumns, pinch: scale)
-                    if n != gridColumns { withAnimation(.easeInOut(duration: 0.25)) { gridColumns = n } }
-                })
+                .simultaneousGesture(MagnificationGesture()
+                    .onChanged { scale in
+                        if pinchStart == nil { pinchStart = gridColumns }
+                        let n = GridDensity.live(start: pinchStart ?? gridColumns, scale: scale)
+                        if n != gridColumns { withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { gridColumns = n } }
+                    }
+                    .onEnded { _ in pinchStart = nil })
                 .padding(.bottom, 80)
             }
             .navigationTitle(tr("Ảnh trên thẻ"))
@@ -271,6 +275,8 @@ struct CardPhotoViewer: View {
     @State private var removed: Set<String> = []
     @State private var zoomed = false
     @State private var info: CardBrowser.Entry?
+    @State private var exifLine: String?
+    @AppStorage(ExifDisplay.viewerKey) private var showExif = true
 
     init(entries: [CardBrowser.Entry], startID: String) {
         self.entries = entries
@@ -283,17 +289,24 @@ struct CardPhotoViewer: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            TabView(selection: $current) {
-                ForEach(shown) { e in
-                    page(e).tag(e.id)
-                }
+            PhotoPager(items: shown, selection: $current, locked: $zoomed) { e in
+                page(e)
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .scrollDisabled(zoomed)
             .ignoresSafeArea()
         }
         .overlay(alignment: .top) { topBar }
-        .overlay(alignment: .bottom) { bottomBar }
+        .overlay(alignment: .bottom) {
+            VStack(alignment: .leading, spacing: 6) {
+                if showExif, let exifLine, !zoomed { ExifBadge(text: exifLine).padding(.horizontal) }
+                bottomBar
+            }
+        }
+        .task(id: current) {
+            exifLine = nil
+            guard showExif, let e = entry, e.kind != .video else { return }
+            let line = await card.exifLine(e)
+            if current == e.id { exifLine = line }
+        }
         .sheet(item: $info) { e in
             PhotoInfoView {
                 let meta = await card.metadata(e)
