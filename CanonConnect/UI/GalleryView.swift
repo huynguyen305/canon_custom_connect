@@ -280,12 +280,9 @@ struct Thumbnail: View {
     }
 
     private var tag: String? {
-        if !item.inPhotos { return tr("Chỉ trong app") }
-        switch item.kind {
-        case .raw: return "RAW"
-        case .video: return "Video"
-        default: return item.isStyledCopy ? "Style" : nil
-        }
+        let kind: String? = item.kind == .raw ? "RAW" : item.kind == .video ? "Video" : item.isStyledCopy ? "Style" : nil
+        guard !item.inPhotos else { return kind }
+        return kind.map { "\($0), " + tr("chỉ trong app") } ?? tr("Chỉ trong app")
     }
 
     /// From the file when the app has it, otherwise from Photos.

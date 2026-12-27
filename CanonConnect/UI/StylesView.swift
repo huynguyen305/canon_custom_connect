@@ -568,6 +568,8 @@ struct LookPicker: View {
                 if let problem { Text(problem).font(.footnote).foregroundStyle(Palette.danger).padding(.horizontal, 16) }
             }
         }
+        // An empty Favorites is a poor place to start.
+        .onAppear { if family == Self.favorites, looks.favorites.isEmpty, chips.count > 2 { family = chips[2] } }
         .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "cube") ?? .data, .data]) { result in
             do {
                 try looks.importCube(from: result.get())

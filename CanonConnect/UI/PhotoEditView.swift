@@ -544,7 +544,7 @@ private struct SaveSheet: View {
         .padding(.top, 18)
         .foregroundStyle(Palette.text)
         .background(Palette.card.ignoresSafeArea())
-        .presentationDetents([.height(edit.isRaw ? 380 : 320)])
+        .presentationDetents([.height(edit.isRaw ? 370 : edit.editableOriginals > 0 ? 300 : 210)])
         .interactiveDismissDisabled(edit.progress != nil)
         .preferredColorScheme(.dark)
     }

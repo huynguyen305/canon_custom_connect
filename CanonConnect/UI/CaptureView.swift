@@ -218,7 +218,7 @@ private struct ShootDeck: View {
         let on = strip == .dial(p)
         return Button { strip = .dial(p) } label: {
             VStack(spacing: 1) {
-                Text(propName(p)).font(.caption.weight(.medium)).opacity(0.85).lineLimit(1).minimumScaleFactor(0.7)
+                Text(p == .exposureCompensation ? tr("Bù") : propName(p)).font(.caption.weight(.medium)).opacity(0.85).lineLimit(1).minimumScaleFactor(0.7)
                 Text(shortValue(p, session.values[p]))
                     .font(.system(size: 25, weight: .semibold).width(.condensed).monospacedDigit())
                     .lineLimit(1).minimumScaleFactor(0.5)
@@ -385,7 +385,7 @@ private struct MeterRow: View {
                     let whole = i % 3 == 0
                     ctx.fill(Path(CGRect(x: x - 0.75, y: whole ? 13 : 17, width: 1.5, height: whole ? 9 : 5)),
                              with: .color(whole ? Palette.text : Palette.dim.opacity(0.7)))
-                    if whole, i != 0, abs(i) != 6 {
+                    if whole, i != 0 {
                         ctx.draw(Text(i > 0 ? "+\(i / 3)" : "\(i / 3)").font(.system(size: 11)).foregroundColor(Palette.dim),
                                  at: CGPoint(x: x, y: 31))
                     }

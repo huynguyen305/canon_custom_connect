@@ -52,7 +52,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 20) {
                 cameraCard
                 themeCard
-                group(tr("Lưu ảnh")) {
+                group(tr("Khi lưu")) {
                     pick(tr("Cỡ ảnh"), tr("Cho JPEG mới chụp và ảnh nhập từ thẻ. RAW giữ nguyên."), $saveSize, SaveSize.allCases.map(\.rawValue)) {
                         SaveSize(rawValue: $0)?.label ?? ""
                     }
