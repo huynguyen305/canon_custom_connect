@@ -94,3 +94,15 @@ in UserDefaults (`appLanguage`); changing it in Settings rebuilds the tab view a
 `AppleLanguages`, so iOS permission prompts follow after the app is reopened
 (Resources/en.lproj and vi.lproj hold the InfoPlist strings). To add a string: write
 `tr("…")` and add the English entry to `L10n.en`; a missing entry shows the Vietnamese text.
+
+## v0.9 screens and rules
+
+- **Newest change wins:** `CanonEOSSession` stamps every property with `changeStamp`. `set()` retries while
+  the camera is busy, but stops as soon as a newer change of the same property arrives from the app or the
+  camera. Connecting sends no settings. `cameraChange` announces changes made on the camera.
+- **Setups:** `SetupStore` applies built-in and saved groups of settings and keeps the previous session's values.
+- **Deleting:** viewers and Compare put ids in `CaptureCoordinator.bin` (or `CardBrowser.bin`), which hides them.
+  Closing sends one request through `.deleteOnce`: iOS asks for photos in Photos, the app asks for app-only files.
+  App-only files are erased only after iOS has allowed the request.
+- **Editing:** `EditSession` holds one set of edits for one or many photos of the same kind; `PhotoEditView` shows it.
+- **Theme:** `Theme.shared.accent` is the user's color; `Palette` holds the fixed ones. Green is focus, red is delete/record.

@@ -28,7 +28,7 @@ enum L10n {
 
     static func translate(_ key: String) -> String {
         guard language == .en else { return key }
-        if let hit = en[key] { return hit }
+        if let hit = en[key] ?? redesign[key] { return hit }
         // Generated look names: "<family> 07".
         if let space = key.lastIndex(of: " "), key[key.index(after: space)...].allSatisfy(\.isNumber),
            let fam = en[String(key[..<space])] {
@@ -368,7 +368,7 @@ enum L10n {
         "Vừa chụp": "Just shot",
         "Bỏ ảnh mẫu này": "Remove this sample",
         "Cảnh vẽ": "Drawn scene",
-        "Chỉ bản JPEG đã áp style vào Ảnh. JPEG gốc và RAW vẫn giữ trong tab Ảnh của app.": "Only the styled JPEG goes to Photos. The original JPEG and RAW stay in the app's Photos tab.",
+        "Chỉ bản JPEG đã áp style vào Ảnh. JPEG gốc và RAW vẫn giữ trong Thư viện của app.": "Only the styled JPEG goes to Photos. The original JPEG and RAW stay in the app's Library.",
         "Lưu ảnh gốc từ máy và thêm một bản JPEG đã áp style.": "Saves the camera's original and adds a styled JPEG.",
         "Không tạo bản style. Style chỉ dùng để xem trước trên live view.": "No styled copy. The style is only a preview on live view.",
         "Đã lưu %@/%@ ảnh áp style %@ vào Ảnh.": "Saved %@/%@ photos styled with %@ to Photos.",
@@ -445,7 +445,7 @@ enum L10n {
         "Chưa kết nối máy ảnh.": "No camera connected.",
         "Chưa nối máy ảnh. Cắm cáp USB-C rồi mở Cài đặt": "No camera connected. Plug in the USB-C cable, then open Settings",
         "Mở Cài đặt": "Open Settings",
-        "Sau 15 phút máy ảnh chưa bật lại. Khi sẵn sàng, anh bấm Kết nối ở tab Cài đặt.": "The camera didn't come back after 15 minutes. When ready, tap Connect in the Settings tab.",
+        "Sau 15 phút máy ảnh chưa bật lại. Khi sẵn sàng, anh kết nối lại từ màn Chụp.": "The camera hasn't come back after 15 minutes. When ready, connect again from the Shoot screen.",
         "máy ảnh từ chối ghép đôi (mã %@). Chọn lại EOS Utility trên máy rồi thử lại.": "the camera refused pairing (code %@). Choose EOS Utility on the camera again and retry.",
         "máy ảnh": "the camera",
         "Tất cả": "All",

@@ -4,15 +4,14 @@ import EOSCore
 import UniformTypeIdentifiers
 import PhotosUI
 
-/// Browse the built-in looks by family, try them on sample photos the user picked from their
-/// library (or the latest shot), pick one for live view and the styled copy, and import .cube files.
+/// Try styles on a sample photo, pick one for live view and the styled copy, set how strong it is,
+/// keep favorites (they also show in the strip on the shooting screen), import .cube files.
 struct StylesView: View {
+    @EnvironmentObject var model: AppModel
     @EnvironmentObject var looks: LookStore
     @EnvironmentObject var captures: CaptureCoordinator
+    @ObservedObject private var theme = Theme.shared
     @StateObject private var thumbs = StyleThumbnails()
-    @State private var family: String = ""
-    @State private var importing = false
-    @State private var importError: String?
     @StateObject private var samples = SampleStore()
     @State private var pickerItem: PhotosPickerItem?
     @State private var useLatest = false
@@ -21,207 +20,108 @@ struct StylesView: View {
     @AppStorage(PhotoEditor.modeKey) private var styleInPlace = false
     @State private var styleProgress: String?
     @State private var styleDone: String?
-    @State private var split = false
+    @State private var split = true
     @State private var fullScreen = false
-    @State private var showSamples = false
     @State private var showOptions = false
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     private var isLandscape: Bool { verticalSizeClass == .compact }
 
-    private let columns = [GridItem(.adaptive(minimum: 104), spacing: 8)]
-
     var body: some View {
-        NavigationStack {
-            Group {
-                if isLandscape { landscapeLayout } else { portraitLayout }
-            }
-            .navigationTitle(tr("Style màu (%@)", "\(looks.builtIn.count)"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(isLandscape ? .hidden : .visible, for: .tabBar)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button { showOptions = true } label: { Image(systemName: "slider.horizontal.3") }
-                        .accessibilityLabel(tr("Tuỳ chọn style"))
+        Group {
+            if isLandscape {
+                HStack(spacing: 0) {
+                    stage.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack(spacing: 0) { header; pickerArea }.frame(width: 340)
+                }
+            } else {
+                VStack(spacing: 0) {
+                    header
+                    stage.aspectRatio(3.0 / 2.0, contentMode: .fit)
+                    pickerArea
                 }
             }
-            .onAppear {
-                if family.isEmpty { family = chipFamilies.first ?? "" }
-                syncThumbBase()
-            }
-            .onChange(of: samples.activeID) { _ in syncThumbBase() }
-            .onChange(of: useLatest) { _ in syncThumbBase() }
-            .onChange(of: styleItems) { items in
-                guard !items.isEmpty else { return }
-                Task { await styleLibrary(items) }
-            }
-            .onChange(of: pickerItem) { item in
-                guard let item else { return }
-                Task {
-                    if let data = try? await item.loadTransferable(type: Data.self) {
-                        useLatest = false
-                        _ = samples.add(imageData: data)
-                    }
-                    pickerItem = nil
+        }
+        .foregroundStyle(Palette.text)
+        .background(Palette.ground.ignoresSafeArea())
+        .toolbar(isLandscape ? .hidden : .visible, for: .tabBar)
+        .onAppear { syncThumbBase() }
+        .onChange(of: samples.activeID) { _ in syncThumbBase() }
+        .onChange(of: useLatest) { _ in syncThumbBase() }
+        .onChange(of: styleItems) { items in
+            guard !items.isEmpty else { return }
+            Task { await styleLibrary(items) }
+        }
+        .onChange(of: pickerItem) { item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self) {
+                    useLatest = false
+                    _ = samples.add(imageData: data)
                 }
+                pickerItem = nil
             }
-            .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "cube") ?? .data, .data]) { result in
-                do {
-                    try looks.importCube(from: result.get())
-                    importError = nil
-                } catch {
-                    importError = tr("Không đọc được file: %@", "\(error.localizedDescription)")
-                }
-            }
-            .sheet(isPresented: $showSamples) {
-                NavigationStack {
-                    ScrollView { sampleRow.padding() }
-                        .navigationTitle(tr("Ảnh mẫu"))
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar { Button(tr("Xong")) { showSamples = false } }
-                }
-                .presentationDetents([.height(220)])
-            }
-            .sheet(isPresented: $showOptions) { optionsSheet }
-            .fullScreenCover(isPresented: $fullScreen) {
-                ZStack(alignment: .topLeading) {
-                    Color.black.ignoresSafeArea()
-                    ZoomableStage(selection: looks.selection, sourceURL: previewURL)
-                        .ignoresSafeArea()
-                    Button { fullScreen = false } label: {
-                        Image(systemName: "xmark").font(.headline).foregroundStyle(.white)
-                            .frame(width: 40, height: 40).background(.black.opacity(0.5), in: Circle())
-                    }
+        }
+        .sheet(isPresented: $showOptions) { optionsSheet }
+        .fullScreenCover(isPresented: $fullScreen) {
+            ZStack(alignment: .topLeading) {
+                Color.black.ignoresSafeArea()
+                ZoomableStage(selection: looks.selection, sourceURL: previewURL)
+                Button(tr("Đóng")) { fullScreen = false }
+                    .font(.body.weight(.semibold)).foregroundStyle(theme.accent)
+                    .padding(.horizontal, 14).frame(height: 44)
+                    .background(Palette.ground.opacity(0.75), in: RoundedRectangle(cornerRadius: 10))
                     .padding()
-                }
-                .environmentObject(looks)
             }
+            .environmentObject(looks)
         }
     }
 
-    /// Portrait: picture on top, style picker underneath.
-    private var portraitLayout: some View {
-        VStack(spacing: 0) {
-            // The big picture stays put while styles are tried below, like Lightroom's presets.
-            StyleStage(selection: looks.selection, sourceURL: previewURL, split: $split)
-                .frame(maxWidth: .infinity)
-                .frame(height: stageHeight)
-                .onTapGesture(count: 2) { fullScreen = true }
-            stageBar
-            familyChips
-            styleStrip
+    private var stage: some View {
+        StyleStage(selection: looks.selection, sourceURL: previewURL, split: $split)
+            .onTapGesture(count: 2) { fullScreen = true }
+    }
+
+    private var header: some View {
+        HStack(spacing: 4) {
+            Text(tr(looks.selection.name)).font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7)
+            Button { looks.toggleFavorite(looks.selection) } label: {
+                Image(systemName: looks.isFavorite(looks.selection) ? "heart.fill" : "heart")
+                    .foregroundStyle(looks.isFavorite(looks.selection) ? theme.accent : Palette.text)
+                    .frame(width: 44, height: 44)
+            }
+            .disabled(looks.selection.isNeutral)
+            .opacity(looks.selection.isNeutral ? 0 : 1)
+            .accessibilityLabel(tr("Yêu thích"))
             Spacer(minLength: 0)
-        }
-    }
-
-    /// Landscape: the picture fills the left, the style picker is a column on the right.
-    private var landscapeLayout: some View {
-        HStack(spacing: 0) {
-            StyleStage(selection: looks.selection, sourceURL: previewURL, split: $split)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .onTapGesture(count: 2) { fullScreen = true }
-            Divider()
-            VStack(spacing: 0) {
-                stageBar
-                familyChips
-                styleGrid
-            }
-            .frame(width: 316)
-        }
-    }
-
-    private var familyChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack {
-                familyChip(tr("Của tôi (.cube)"))
-                ForEach(chipFamilies, id: \.self) { familyChip($0) }
-            }
-            .padding(.horizontal)
-        }
-        .padding(.vertical, 6)
-    }
-
-    /// Tiles of the chosen family, shared by the portrait row and the landscape grid.
-    @ViewBuilder
-    private var tileItems: some View {
-        if family == tr("Của tôi (.cube)") {
-            ForEach(looks.imported) { lut in
-                tile(name: lut.name, image: nil, selection: .imported(lut))
-            }
-            Button { importing = true } label: {
-                VStack(spacing: 4) {
-                    Image(systemName: "plus").font(.title2)
-                    Text(tr("Nhập .cube")).font(.caption2)
-                }
-                .frame(width: 88, height: 88)
-                .background(RoundedRectangle(cornerRadius: 8).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4])))
-            }
-            .buttonStyle(.plain)
-        } else {
-            tile(look: .neutral)
-            ForEach(looks.looks(in: family).filter { $0.id != LookRecipe.neutral.id }) { tile(look: $0).id($0.id) }
-        }
-    }
-
-    /// Landscape: a vertical grid of tiles, three to a row.
-    private var styleGrid: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.vertical, showsIndicators: false) {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 8)], spacing: 10) {
-                    tileItems
-                }
-                .padding(.horizontal, 10)
-                .padding(.bottom, 12)
-                if family == tr("Của tôi (.cube)"), let importError {
-                    Text(importError).font(.caption).foregroundStyle(.orange).padding(.horizontal)
-                }
-            }
-            .onAppear {
-                if case .builtIn(let r) = looks.selection { proxy.scrollTo(r.id, anchor: .center) }
-            }
-        }
-    }
-
-    private var stageHeight: CGFloat {
-        min(UIScreen.main.bounds.height * 0.46, UIScreen.main.bounds.width * 0.9)
-    }
-
-    /// Style name, compare and full-screen controls under the picture.
-    private var stageBar: some View {
-        HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(tr(looks.selection.name)).font(.headline).lineLimit(1)
-                Text(split ? tr("Kéo vạch để so trước và sau") : tr("Giữ ngón tay trên ảnh để xem ảnh gốc"))
-                    .font(.caption2).foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button { showSamples = true } label: { Image(systemName: "photo.stack") }
-                .accessibilityLabel(tr("Đổi ảnh mẫu"))
             Button { withAnimation { split.toggle() } } label: {
-                Image(systemName: split ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")
+                Image(systemName: split ? "rectangle.split.2x1.fill" : "rectangle.split.2x1").frame(width: 44, height: 44)
             }
             .accessibilityLabel(tr("So sánh trước sau"))
-            Button { fullScreen = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
-                .accessibilityLabel(tr("Xem toàn màn hình"))
+            Button(tr("Tuỳ chọn")) { showOptions = true }
+                .font(.body.weight(.semibold)).foregroundStyle(theme.accent).frame(minHeight: 44)
         }
-        .font(.title3)
-        .padding(.horizontal)
-        .padding(.top, 8)
+        .padding(.horizontal, 16)
+        .frame(height: 52)
     }
 
-    /// Portrait: one row of style tiles, scrolled sideways so the picture stays in view.
-    private var styleStrip: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 8) { tileItems }
-                        .padding(.horizontal)
-                }
-                .onAppear {
-                    if case .builtIn(let r) = looks.selection { proxy.scrollTo(r.id, anchor: .center) }
-                }
+    private var pickerArea: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Text(tr("Mức style")).font(.subheadline.weight(.medium))
+                Slider(value: $looks.strength, in: 0...1).tint(theme.accent).accessibilityLabel(tr("Mức style"))
+                Text("\(Int((looks.strength * 100).rounded()))")
+                    .font(.system(size: 18, weight: .semibold).width(.condensed).monospacedDigit())
+                    .frame(width: 34, alignment: .trailing)
             }
-            if family == tr("Của tôi (.cube)"), let importError {
-                Text(importError).font(.caption).foregroundStyle(.orange).padding(.horizontal)
+            .padding(.horizontal, 16).frame(height: 48)
+            .disabled(looks.selection.isNeutral)
+            .opacity(looks.selection.isNeutral ? 0.4 : 1)
+            Toggle(tr("Hiện trên live view"), isOn: $model.previewLook)
+                .font(.subheadline.weight(.medium)).tint(theme.accent)
+                .padding(.horizontal, 16).frame(height: 44)
+            ScrollView {
+                LookPicker(selected: looks.selection, thumbs: thumbs) { looks.selection = $0 }
+                    .padding(.vertical, 8)
             }
         }
     }
@@ -241,6 +141,7 @@ struct StylesView: View {
                 } footer: {
                     Text(saveModeHint)
                 }
+                Section(tr("Ảnh mẫu")) { sampleRow }
                 Section {
                     Picker(tr("Cách lưu"), selection: $styleInPlace) {
                         Text(tr("Lưu ảnh mới")).tag(false)
@@ -316,7 +217,7 @@ struct StylesView: View {
         switch looks.saveMode {
         case .originalOnly: return tr("Không tạo bản style. Style chỉ dùng để xem trước trên live view.")
         case .originalAndStyled: return tr("Lưu ảnh gốc từ máy và thêm một bản JPEG đã áp style.")
-        case .styledOnly: return tr("Chỉ bản JPEG đã áp style vào Ảnh. JPEG gốc và RAW vẫn giữ trong tab Ảnh của app.")
+        case .styledOnly: return tr("Chỉ bản JPEG đã áp style vào Ảnh. JPEG gốc và RAW vẫn giữ trong Thư viện của app.")
         }
     }
 
@@ -382,7 +283,7 @@ struct StylesView: View {
             }
             .frame(width: 72, height: 54)
             .clipShape(RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(selected ? Color.accentColor : .clear, lineWidth: 3))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(selected ? theme.accent : .clear, lineWidth: 3))
         }
         .buttonStyle(.plain)
     }
@@ -391,80 +292,10 @@ struct StylesView: View {
         captures.items.first { $0.kind == .jpeg && !$0.isStyledCopy && $0.hasLocalFile }?.url
     }
 
-    /// Style families as chips. The neutral look sits first in every family's row, so it has no chip.
-    private var chipFamilies: [String] { looks.families.filter { $0 != LookRecipe.neutral.family } }
-
-    private func familyChip(_ name: String) -> some View {
-        Button(tr(name)) { family = name }
-            .font(.caption)
-            .foregroundStyle(family == name ? Color.white : Color.accentColor)
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(family == name ? Color.accentColor : Color.white.opacity(0.1))
-            .clipShape(Capsule())
-    }
-
-    private func tile(look: LookRecipe) -> some View {
-        tile(name: tr(look.name), image: thumbs.images[look.id], selection: .builtIn(look))
-            .onAppear { thumbs.request(look) }
-    }
-
-    private func tile(name: String, image: CGImage?, selection: LookStore.Selection) -> some View {
-        let isOn = looks.selection == selection
-        return Button {
-            withAnimation(.easeOut(duration: 0.15)) { looks.selection = selection }
-        } label: {
-            VStack(spacing: 4) {
-                ZStack {
-                    Rectangle().fill(Color.white.opacity(0.06))
-                    if let image {
-                        Image(decorative: image, scale: 1).resizable().scaledToFill()
-                    } else {
-                        Image(systemName: "camera.filters").foregroundStyle(.secondary)
-                    }
-                }
-                .frame(width: 88, height: 88)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(isOn ? Color.accentColor : .clear, lineWidth: 3))
-                Text(name).font(.caption2).lineLimit(2).multilineTextAlignment(.center)
-                    .frame(width: 88, height: 28, alignment: .top)
-                    .foregroundStyle(isOn ? Color.accentColor : .primary)
-            }
-        }
-        .buttonStyle(.plain)
-    }
 }
 
-/// Renders the selected look on the latest JPEG, or on the generated sample scene.
-struct StylePreview: View {
-    @EnvironmentObject var looks: LookStore
-    let selection: LookStore.Selection
-    let sourceURL: URL?
-    @State private var image: CGImage?
-    private static let context = CIContext()
-
-    var body: some View {
-        ZStack {
-            Color.black
-            if let image {
-                Image(decorative: image, scale: 1).resizable().scaledToFit()
-            }
-        }
-        .task(id: "\(selection.id)|\(sourceURL?.path ?? "scene")") { render() }
-    }
-
-    private func render() {
-        let base: CIImage
-        if let sourceURL, let cg = SampleStore.loadImage(sourceURL, maxPixel: 900) {
-            base = CIImage(cgImage: cg)
-        } else if let scene = SampleScene.make(width: 600, height: 400) {
-            base = CIImage(cgImage: scene)
-        } else {
-            base = Self.testChart()
-        }
-        let out = looks.apply(base, selection: selection)
-        image = Self.context.createCGImage(out, from: base.extent)
-    }
-
+/// Fallback picture when no sample can be drawn.
+enum StylePreview {
     /// A small synthetic chart: a hue sweep on top, a gray ramp in the middle, skin-like tones below.
     static func testChart() -> CIImage {
         let w: CGFloat = 600, h: CGFloat = 400
@@ -572,7 +403,7 @@ struct StyleStage: View {
         }
         .clipped()
         .task(id: sourceURL?.path ?? "scene") { await loadBase() }
-        .task(id: "\(selection.id)|\(sourceURL?.path ?? "scene")|\(base == nil)") { renderStyled() }
+        .task(id: "\(selection.id)|\(sourceURL?.path ?? "scene")|\(base == nil)|\(looks.strength)") { renderStyled() }
     }
 
     private func badge(_ text: String) -> some View {
@@ -632,6 +463,127 @@ struct ZoomableStage: View {
             }
             .padding()
             .background(.black)
+        }
+    }
+}
+
+/// A style on the sample picture, with its name.
+struct LookTile: View {
+    let selection: LookStore.Selection
+    let isOn: Bool
+    var width: CGFloat?
+    let height: CGFloat
+    @ObservedObject var thumbs: StyleThumbnails
+    let action: () -> Void
+    @ObservedObject private var theme = Theme.shared
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 4) {
+                Color.white.opacity(0.06)
+                    .frame(width: width, height: height)
+                    .overlay {
+                        if case let .builtIn(look) = selection, let image = thumbs.images[look.id] {
+                            Image(decorative: image, scale: 1).resizable().scaledToFill()
+                        } else {
+                            Image(systemName: "camera.filters").foregroundStyle(Palette.dim)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(isOn ? theme.accent : .clear, lineWidth: 3))
+                Text(selection.isNeutral ? tr("Ảnh gốc") : tr(selection.name)).font(.caption).lineLimit(1).minimumScaleFactor(0.75)
+                    .foregroundStyle(isOn ? theme.accent : Palette.text)
+                    .frame(width: width, alignment: .leading)
+            }
+        }
+        .buttonStyle(.plain)
+        .onAppear { request() }
+        .onChange(of: thumbs.images.isEmpty) { empty in if empty { request() } }
+        .accessibilityLabel(selection.isNeutral ? tr("Ảnh gốc") : tr(selection.name))
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    private func request() { if case let .builtIn(look) = selection { thumbs.request(look) } }
+}
+
+/// Families as chips with a grid under them. Favorites and imported styles come first. Used by
+/// the Styles tab and by the photo editor.
+struct LookPicker: View {
+    let selected: LookStore.Selection
+    @ObservedObject var thumbs: StyleThumbnails
+    let pick: (LookStore.Selection) -> Void
+    @EnvironmentObject var looks: LookStore
+    @AppStorage("style.family") private var family = Self.favorites
+    @State private var importing = false
+    @State private var problem: String?
+
+    private static let favorites = "*favorites", mine = "*mine"
+
+    private var chips: [String] { [Self.favorites, Self.mine] + looks.families.filter { $0 != LookRecipe.neutral.family } }
+
+    private var shown: [LookStore.Selection] {
+        let list: [LookStore.Selection]
+        switch family {
+        case Self.favorites: list = looks.favoriteLooks
+        case Self.mine: list = looks.imported.map { .imported($0) }
+        default: list = looks.looks(in: family).map { .builtIn($0) }
+        }
+        return [.builtIn(.neutral)] + list.filter { !$0.isNeutral }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(chips, id: \.self) { f in
+                        ChoiceChip(title: title(f), isOn: family == f, height: 38) { family = f }
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 10)], spacing: 12) {
+                ForEach(shown, id: \.id) { s in
+                    LookTile(selection: s, isOn: s.id == selected.id, height: 72, thumbs: thumbs) { pick(s) }
+                        .contextMenu {
+                            if !s.isNeutral {
+                                Button { looks.toggleFavorite(s) } label: {
+                                    Label(looks.isFavorite(s) ? tr("Bỏ khỏi yêu thích") : tr("Thêm vào yêu thích"),
+                                          systemImage: looks.isFavorite(s) ? "heart.slash" : "heart")
+                                }
+                            }
+                            if case let .imported(lut) = s {
+                                Button(role: .destructive) { looks.removeImported(lut) } label: { Label(tr("Xoá style này"), systemImage: "trash") }
+                            }
+                        }
+                }
+            }
+            .padding(.horizontal, 16)
+            if family == Self.favorites, looks.favorites.isEmpty {
+                Text(tr("Chọn một style rồi chạm hình trái tim để giữ ở đây và trên màn chụp.")).font(.footnote).foregroundStyle(Palette.dim)
+                    .padding(.horizontal, 16)
+            }
+            if family == Self.mine {
+                Button(tr("Nhập tệp .cube")) { importing = true }
+                    .buttonStyle(MainButtonStyle(fill: Palette.panel, text: Palette.text)).padding(.horizontal, 16)
+                if let problem { Text(problem).font(.footnote).foregroundStyle(Palette.danger).padding(.horizontal, 16) }
+            }
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "cube") ?? .data, .data]) { result in
+            do {
+                try looks.importCube(from: result.get())
+                problem = nil
+                pick(looks.selection)
+            } catch {
+                problem = tr("Không đọc được file: %@", "\(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func title(_ f: String) -> String {
+        switch f {
+        case Self.favorites: return tr("Yêu thích")
+        case Self.mine: return tr("Của tôi")
+        default: return tr(f)
         }
     }
 }

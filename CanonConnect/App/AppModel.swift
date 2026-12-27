@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import SwiftUI
 import CoreImage
 import ImageCaptureCore
@@ -34,7 +35,13 @@ enum SaveSize: Int, CaseIterable, Identifiable {
 }
 
 enum AppTab: Hashable {
-    case capture, gallery, card, styles, connect
+    case capture, library, styles
+}
+
+/// Pages of the settings screen, which opens over the tabs.
+enum SettingsPage: String, Identifiable {
+    case main, connection, storage, diagnostics
+    var id: String { rawValue }
 }
 
 /// How long the camera may stay idle before it turns itself off while connected.
@@ -113,12 +120,38 @@ final class AppModel: ObservableObject {
     private(set) var isInBackground = false
     /// Live view was on when the app left the screen, so it comes back with the app.
     private var resumeLiveView = false
-    @Published var previewLook = true
-    @Published var grid: GridStyle = .thirds
-    @Published var tapAction: TapAction = .focus
+    @Published var previewLook = UserDefaults.standard.object(forKey: "ui.previewLook") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(previewLook, forKey: "ui.previewLook") }
+    }
+    @Published var grid: GridStyle = GridStyle(rawValue: UserDefaults.standard.string(forKey: "ui.grid") ?? "") ?? .thirds {
+        didSet {
+            UserDefaults.standard.set(grid.rawValue, forKey: "ui.grid")
+            if grid != .none { lastGrid = grid }
+        }
+    }
+    /// The grid that the grid button brings back.
+    private var lastGrid: GridStyle = .thirds
+    func toggleGrid() { grid = grid == .none ? lastGrid : .none }
+    @Published var tapAction: TapAction = TapAction(rawValue: UserDefaults.standard.string(forKey: "ui.tapAction") ?? "") ?? .focus {
+        didSet { UserDefaults.standard.set(tapAction.rawValue, forKey: "ui.tapAction") }
+    }
+    /// Settings screen to show over the tabs.
+    @Published var settings: SettingsPage?
+    /// Short message on the shooting screen; clears itself.
+    @Published private(set) var notice: String?
+    private var noticeClear: Task<Void, Never>?
+    func say(_ text: String) {
+        notice = text
+        noticeClear?.cancel()
+        noticeClear = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            guard !Task.isCancelled else { return }
+            self?.notice = nil
+        }
+    }
     @Published private(set) var isRecording = false
     @Published private(set) var recordingStartedAt: Date?
-    @Published var selectedTab: AppTab = .gallery { didSet { updatePolling() } }
+    @Published var selectedTab: AppTab = .capture { didSet { updatePolling() } }
     @Published var captureMode: CaptureMode = .photo
     @Published private(set) var focusMark: FocusMark?
     /// Flip live view left to right (display only), like Canon's mirror button.
@@ -134,10 +167,6 @@ final class AppModel: ObservableObject {
     }
     /// Running burst: the shutter is held down on the camera.
     @Published private(set) var shutterHeld = false
-    /// Shooting info drawn on top of live view (the panel below already shows it).
-    @Published var showInfoOverlay = UserDefaults.standard.bool(forKey: "ui.showInfoOverlay") {
-        didSet { UserDefaults.standard.set(showInfoOverlay, forKey: "ui.showInfoOverlay") }
-    }
 
     /// Camera address on Wi-Fi (EOS Utility mode). Remembered between launches.
     @Published var wifiHost = UserDefaults.standard.string(forKey: "wifi.host") ?? ""
@@ -170,6 +199,8 @@ final class AppModel: ObservableObject {
     var isWiFi: Bool { session?.transport.kind == .wifi }
 
     let looks = LookStore()
+    let setups = SetupStore()
+    private var changeWatch: AnyCancellable?
     let card = CardBrowser()
     lazy var captures = CaptureCoordinator(looks: looks)
 
@@ -306,7 +337,7 @@ final class AppModel: ObservableObject {
             }
             guard let self, !Task.isCancelled else { return }
             self.reconnecting = false
-            self.status = tr("Sau 15 phút máy ảnh chưa bật lại. Khi sẵn sàng, anh bấm Kết nối ở tab Cài đặt.")
+            self.status = tr("Sau 15 phút máy ảnh chưa bật lại. Khi sẵn sàng, anh kết nối lại từ màn Chụp.")
         }
     }
 
@@ -396,6 +427,11 @@ final class AppModel: ObservableObject {
         status = tr("Đã kết nối %@ qua %@", "\(transport.displayName)", "\(transport.kind.rawValue)")
         _ = await PhotoSaver.ensureAccess()
         await s.start()
+        // The camera's own settings are shown; nothing is sent. "Last used" is one tap away.
+        if setups.sessionStarted(s) { say(tr("Đang hiện thiết lập của máy ảnh")) }
+        changeWatch = s.$cameraChange.compactMap { $0 }.sink { [weak self] c in
+            self?.say(tr("%@ %@, chỉnh trên máy ảnh", propName(c.prop), shortValue(c.prop, c.value)))
+        }
         await applyCameraSleep(s)
         startBatteryPolling(s)
     }

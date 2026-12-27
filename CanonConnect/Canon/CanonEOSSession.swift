@@ -99,6 +99,21 @@ final class CanonEOSSession: ObservableObject {
             try? await Task.sleep(nanoseconds: 200_000_000)
         }
     }
+
+    /// Bumped on every change to a setting, whether the app or the camera made it, so the newest
+    /// change wins: an app command still waiting on a busy camera gives up once a newer change
+    /// to the same setting has come in.
+    private var changeStamp: [CanonProp: Int] = [:]
+
+    /// A setting the user changed on the camera itself, for a short notice in the app.
+    struct CameraChange: Equatable {
+        let id = UUID()
+        let prop: CanonProp
+        let value: UInt32
+    }
+    @Published private(set) var cameraChange: CameraChange?
+    private static let announced: Set<CanonProp> = [.shutterSpeed, .aperture, .iso, .exposureCompensation, .focusMode,
+                                                    .afMethod, .driveMode, .whiteBalance, .meteringMode, .pictureStyle]
     private var lastChunkLog: [UInt32: (Date, Data)] = [:]
     private var frameTimes: [CFTimeInterval] = []
 
@@ -162,16 +177,30 @@ final class CanonEOSSession: ObservableObject {
         if records.contains(where: { if case .propertyChanged = $0 { return false }; if case .availableListChanged = $0 { return false }; return true }) {
             DebugLog.note("GetEvent \(data.count) bytes: \(DebugLog.bytes(data, limit: 256))")
         }
+        var changed: [CameraChange] = []
+        var modeChange: CameraChange?
         for record in records {
             DebugLog.note("\(String(describing: record))")
+            // The echo of an app command carries the value already shown, so it isn't a change.
+            if isReady, case let .propertyChanged(raw, value) = record, let p = CanonProp(rawValue: raw),
+               let old = values[p], old != value {
+                if p == .autoExposureModeDial || p == .autoExposureMode {
+                    modeChange = CameraChange(prop: p, value: value)
+                } else if Self.announced.contains(p), !options(for: p).isEmpty {
+                    changed.append(CameraChange(prop: p, value: value))
+                }
+            }
             handle(record)
         }
+        // Turning the mode dial changes several settings at once: name only the mode.
+        if let c = modeChange ?? changed.last { cameraChange = c }
     }
 
     private func handle(_ record: CanonEventRecord) {
         switch record {
         case let .propertyChanged(prop, value):
             if let p = CanonProp(rawValue: prop) {
+                if values[p] != value { changeStamp[p, default: 0] += 1 }
                 values[p] = value
                 if p == .batteryPower {
                     DebugLog.note("BatteryPower raw=\(value)")
@@ -201,7 +230,13 @@ final class CanonEOSSession: ObservableObject {
     /// the 2026-12-19 log showed for changes made from the dial: those are tried again for about
     /// a second before the user hears about it.
     func set(_ prop: CanonProp, _ value: UInt32) async {
+        changeStamp[prop, default: 0] += 1
+        let stamp = changeStamp[prop]
         for attempt in 0..<6 {
+            guard changeStamp[prop] == stamp else {
+                DebugLog.note("Set \(prop) = \(value) dropped: a newer change came in")
+                return
+            }
             do {
                 let (resp, _) = try await transport.execute(
                     PTPOperation(CanonOp.setDevicePropValueEx), sending: CanonPayload.setProperty(prop.rawValue, value: value))
@@ -516,8 +551,8 @@ final class CanonEOSSession: ObservableObject {
     }
 
     /// Live view magnification for manual focus checks: 1x, 5x, 10x.
-    func cycleZoom() async {
-        let next: UInt32 = zoom == 1 ? 5 : (zoom == 5 ? 10 : 1)
+    func setZoom(_ next: UInt32) async {
+        guard next != zoom else { return }
         // The RP answered busy (0x2019) while AF was still running in the 2026-12-19 log.
         for attempt in 0..<5 {
             guard let r = try? await transport.execute(PTPOperation(CanonOp.zoom, [next]), sending: nil) else { return }

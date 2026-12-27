@@ -60,6 +60,11 @@ final class CaptureCoordinator: ObservableObject {
     private var nameIndex: [String: [Date]]?
     @Published private(set) var pending = 0
     @Published var saveToPhotos = true
+    /// Photos removed while browsing or comparing. They are hidden at once and deleted together,
+    /// with one question, when the user closes the viewer. Undo takes them out again.
+    @Published var bin: Set<String> = []
+    /// The library without the photos waiting to be deleted.
+    var visibleItems: [CapturedItem] { bin.isEmpty ? items : items.filter { !bin.contains($0.id) } }
     /// Last transfer message. Clears itself after 4 s so it never covers live view for long.
     @Published var lastMessage: String? {
         didSet {
@@ -370,26 +375,29 @@ final class CaptureCoordinator: ObservableObject {
     /// Removes items. Files kept only in the app are deleted from the app; photos kept in
     /// Photos are deleted from Photos (iOS asks to confirm, and they go to Recently Deleted).
     /// Photos on the camera card are not touched.
-    func deleteItems(_ ids: Set<String>) async {
+    /// Everything goes to Photos in one request, so iOS asks once. Files that exist only in the
+    /// app are removed after iOS allowed the request: if the user says no, nothing is lost.
+    /// Returns false when nothing was deleted.
+    @discardableResult
+    func deleteItems(_ ids: Set<String>) async -> Bool {
+        defer { bin = [] }
         let chosen = items.filter { ids.contains($0.id) }
+        guard !chosen.isEmpty else { return false }
         let inPhotos = chosen.compactMap(\.assetID)
-        var removed = Set(chosen.filter { !$0.inPhotos }.map(\.id))
-        for item in chosen where !item.inPhotos { try? FileManager.default.removeItem(at: item.url) }
         if !inPhotos.isEmpty {
-            if await PhotosLibrary.delete(inPhotos) {
-                let gone = Set(inPhotos)
-                for item in chosen where item.inPhotos {
-                    try? FileManager.default.removeItem(at: item.url)
-                    removed.insert(item.id)
-                }
-                links.removeAll { gone.contains($0.assetID) }
-                saveLinks()
-            } else {
-                lastMessage = tr("Chưa xoá ảnh trong Ảnh của iPhone.")
+            guard await PhotosLibrary.delete(inPhotos) else {
+                lastMessage = tr("Chưa xoá gì.")
+                return false
             }
+            let gone = Set(inPhotos)
+            links.removeAll { gone.contains($0.assetID) }
+            saveLinks()
         }
+        for item in chosen { try? FileManager.default.removeItem(at: item.url) }
+        let removed = Set(chosen.map(\.id))
         items.removeAll { removed.contains($0.id) }
-        if !removed.isEmpty { lastMessage = tr("Đã xoá %@ tệp.", "\(removed.count)") }
+        lastMessage = tr("Đã xoá %@ tệp.", "\(removed.count)")
+        return true
     }
 
     /// Moves app-only files into Photos (and then shows them from there). Returns how many were saved.

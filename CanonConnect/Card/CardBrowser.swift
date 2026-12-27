@@ -81,6 +81,8 @@ final class CardBrowser: ObservableObject {
         if let data = try? JSONEncoder().encode(Array(ledger)) { try? data.write(to: Self.ledgerURL, options: .atomic) }
     }
     @Published var selected: Set<String> = []
+    /// Files removed while browsing, deleted together with one question when the viewer closes.
+    @Published var bin: Set<String> = []
     @Published var filter: Filter = .all
     @Published var message: String?
     /// Batch import progress: (done, total). nil when idle.

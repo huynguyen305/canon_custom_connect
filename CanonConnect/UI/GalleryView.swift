@@ -4,320 +4,9 @@ import ImageIO
 import UIKit
 import EOSCore
 
-/// Photos the app brought to the phone, laid out like the Card tab. Photos saved to the
-/// iPhone's Photos library are read from there (the app keeps no second copy); only files
-/// that are not in Photos live in the app. Laid out like the Card tab:
-/// grouped by shooting day with only the newest day open, a filter, multi-select with
-/// "whole day", and a full-screen viewer with swipe, share, save to Photos, RAW edit and delete.
-struct GalleryView: View {
-    @EnvironmentObject var captures: CaptureCoordinator
-    @EnvironmentObject var looks: LookStore
-
-    enum Filter: String, CaseIterable, Identifiable {
-        case all = "Tất cả", jpeg = "JPEG", raw = "RAW", styled = "Style", video = "Video"
-        var id: String { rawValue }
-    }
-
-    struct Day: Identifiable {
-        let id: String
-        let date: Date?
-        let items: [CapturedItem]
-    }
-
-    @State private var filter: Filter = .all
-    @State private var expanded: Set<String> = []
-    @State private var seeded = false
-    @State private var selecting = false
-    @State private var selected: Set<String> = []
-    @State private var viewing: CapturedItem?
-    @State private var confirmDelete = false
-    @State private var saving = false
-    @State private var shareURLs: [URL] = []
-    @State private var sharing = false
-    @State private var cleaning = false
-    @State private var cleanResult: String?
-
-    @AppStorage(GridDensity.key) private var gridColumns = 4
-    @State private var pinchStart: Int?
-    private var columns: [GridItem] { GridDensity.columns(gridColumns) }
-    @State private var converting: [CapturedItem]?
-    @State private var comparing: [CapturedItem]?
-    @State private var batchDenoise: [CapturedItem]?
-    @State private var findingSimilar = false
-
-    private var days: [Day] {
-        let visible = captures.items.filter { item in
-            switch filter {
-            case .all: return true
-            case .jpeg: return (item.kind == .jpeg || item.kind == .heif) && !item.isStyledCopy
-            case .raw: return item.kind == .raw
-            case .styled: return item.isStyledCopy
-            case .video: return item.kind == .video
-            }
-        }
-        return DayGrouping.group(visible) { $0.date }.map { g in
-            Day(id: g.day.map { String($0.timeIntervalSince1970) } ?? "undated", date: g.day, items: g.items)
-        }
-    }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                Picker(tr("Loại"), selection: $filter) {
-                    ForEach(Filter.allCases) { Text(tr($0.rawValue)).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
-
-                if captures.items.isEmpty {
-                    Text(tr("Ảnh chụp và ảnh tải từ thẻ sẽ hiện ở đây."))
-                        .font(.footnote).foregroundStyle(.secondary).padding(.top, 40)
-                }
-
-                LazyVStack(alignment: .leading, spacing: 12, pinnedViews: [.sectionHeaders]) {
-                    ForEach(days) { day in
-                        Section {
-                            if expanded.contains(day.id) {
-                                LazyVGrid(columns: columns, spacing: 2) {
-                                    ForEach(day.items) { cell($0).dragSelectCell($0.id) }
-                                }
-                            }
-                        } header: {
-                            header(day)
-                        }
-                    }
-                }
-                .dragSelect(enabled: selecting,
-                            order: days.filter { expanded.contains($0.id) }.flatMap { $0.items.map(\.id) },
-                            selection: $selected)
-                .simultaneousGesture(MagnificationGesture()
-                    .onChanged { scale in
-                        if pinchStart == nil { pinchStart = gridColumns }
-                        let n = GridDensity.live(start: pinchStart ?? gridColumns, scale: scale)
-                        if n != gridColumns { withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { gridColumns = n } }
-                    }
-                    .onEnded { _ in pinchStart = nil })
-                .padding(.bottom, 80)
-            }
-            .navigationTitle(tr("Ảnh trên điện thoại"))
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    let allFolded = !days.isEmpty && days.allSatisfy { !expanded.contains($0.id) }
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            expanded = allFolded ? Set(days.map(\.id)) : []
-                        }
-                    } label: {
-                        Label(allFolded ? tr("Mở tất cả") : tr("Thu gọn"),
-                              systemImage: allFolded ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
-                    }
-                    .disabled(days.isEmpty)
-                }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(selecting ? tr("Xong") : tr("Chọn")) {
-                        selecting.toggle()
-                        if !selecting { selected = [] }
-                    }
-                    .disabled(captures.items.isEmpty)
-                }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Menu {
-                        Toggle(tr("Tự lưu ảnh mới vào Ảnh"), isOn: $captures.saveToPhotos)
-                        Button { findingSimilar = true } label: {
-                            Label(tr("Tìm ảnh giống nhau"), systemImage: "square.stack.3d.up")
-                        }
-                        Button {
-                            cleaning = true
-                            Task {
-                                let r = await captures.removeDuplicateCopies()
-                                cleaning = false
-                                cleanResult = r.count == 0
-                                    ? tr("Không có bản trùng. App đang dùng %@.", "\(Self.mb(captures.appStorageBytes))")
-                                    : tr("Đã bỏ %@ bản trùng, giải phóng %@. App còn dùng %@.", "\(r.count)", "\(Self.mb(r.bytes))", "\(Self.mb(captures.appStorageBytes))")
-                            }
-                        } label: {
-                            Label(tr("Dọn bản trùng với Ảnh"), systemImage: "square.on.square.dashed")
-                        }
-                        .disabled(cleaning)
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                    }
-                }
-            }
-            .safeAreaInset(edge: .bottom) { actionBar }
-            .onAppear {
-                captures.reloadFromDisk()
-                seed()
-            }
-            .overlay {
-                if cleaning {
-                    ProgressView(tr("Đang so với Ảnh…"))
-                        .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                }
-            }
-            .alert(tr("Dọn bản trùng"), isPresented: Binding(get: { cleanResult != nil }, set: { if !$0 { cleanResult = nil } })) {
-                Button("OK") { cleanResult = nil }
-            } message: {
-                Text(cleanResult ?? "")
-            }
-            .sheet(isPresented: $sharing) { ShareSheet(items: shareURLs) }
-            .sheet(isPresented: Binding(get: { comparing != nil }, set: { if !$0 { comparing = nil } })) {
-                CompareView(items: comparing ?? []).environmentObject(captures)
-            }
-            .sheet(isPresented: Binding(get: { batchDenoise != nil }, set: { if !$0 { batchDenoise = nil } })) {
-                DenoiseBatchView(items: batchDenoise ?? []).environmentObject(captures)
-            }
-            .sheet(isPresented: $findingSimilar) {
-                SimilarGroupsView(items: captures.items).environmentObject(captures)
-            }
-            .sheet(isPresented: Binding(get: { converting != nil }, set: { if !$0 { converting = nil } })) {
-                RAWBatchView(items: converting ?? [])
-                    .environmentObject(captures)
-                    .environmentObject(looks)
-            }
-            .onChange(of: days.first?.id) { _ in seed() }
-            .fullScreenCover(item: $viewing) { item in
-                PhoneViewer(items: days.flatMap(\.items), startID: item.id)
-                    .environmentObject(captures)
-                    .environmentObject(looks)
-            }
-        }
-    }
-
-    static func mb(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-    }
-
-    private func seed() {
-        guard !seeded, let first = days.first else { return }
-        seeded = true
-        expanded = [first.id]
-    }
-
-    private func header(_ day: Day) -> some View {
-        let folded = !expanded.contains(day.id)
-        let ids = Set(day.items.map(\.id))
-        let wholeDay = !ids.isEmpty && ids.isSubset(of: selected)
-        return HStack {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    if folded { expanded.insert(day.id) } else { expanded.remove(day.id) }
-                }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.bold))
-                        .rotationEffect(.degrees(folded ? 0 : 90))
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(day.date.map { CardView.dayFormatter.string(from: $0) } ?? tr("Không rõ ngày"))
-                            .font(.headline)
-                        Text(tr("%@ tệp", "\(day.items.count)")).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            Spacer()
-            if selecting {
-                Button(wholeDay ? tr("Bỏ chọn") : tr("Chọn cả ngày")) {
-                    if wholeDay { selected.subtract(ids) } else { selected.formUnion(ids) }
-                }
-                .font(.caption)
-            }
-        }
-        .padding(.horizontal)
-        .padding(.vertical, 6)
-        .background(.bar)
-    }
-
-    private func cell(_ item: CapturedItem) -> some View {
-        let isSelected = selected.contains(item.id)
-        return Button {
-            if selecting {
-                if isSelected { selected.remove(item.id) } else { selected.insert(item.id) }
-            } else {
-                viewing = item
-            }
-        } label: {
-            Thumbnail(item: item)
-                .overlay(alignment: .bottomTrailing) {
-                    if selecting {
-                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(isSelected ? Color.accentColor : Color.white)
-                            .background(Circle().fill(isSelected ? Color.white : Color.black.opacity(0.3)))
-                            .padding(4)
-                    }
-                }
-                .overlay(isSelected ? Color.white.opacity(0.25) : Color.clear)
-        }
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder
-    private var actionBar: some View {
-        if selecting {
-            let chosen = captures.items.filter { selected.contains($0.id) }
-            HStack(spacing: 12) {
-                Text(tr("Đã chọn %@", "\(chosen.count)")).font(.subheadline)
-                Spacer()
-                Button {
-                    Task {
-                        var urls: [URL] = []
-                        for item in chosen { if let u = await captures.ensureLocal(item) { urls.append(u) } }
-                        shareURLs = urls
-                        sharing = !urls.isEmpty
-                    }
-                } label: { Image(systemName: "square.and.arrow.up") }
-                    .disabled(chosen.isEmpty)
-                Button {
-                    saving = true
-                    Task {
-                        _ = await captures.saveItemsToPhotos(chosen)
-                        saving = false
-                    }
-                } label: {
-                    if saving { ProgressView() } else { Image(systemName: "photo.on.rectangle.angled") }
-                }
-                .disabled(chosen.allSatisfy(\.inPhotos) || saving)
-                .accessibilityLabel(tr("Lưu vào Ảnh"))
-                let photos = chosen.filter { $0.kind != .video }
-                if photos.count >= 2 {
-                    Button { comparing = photos } label: { Image(systemName: "rectangle.split.1x2") }
-                        .accessibilityLabel(tr("So sánh"))
-                }
-                if !photos.isEmpty {
-                    Button { batchDenoise = photos } label: { Image(systemName: "sparkles") }
-                        .accessibilityLabel(tr("Khử nhiễu"))
-                }
-                let raws = chosen.filter { $0.kind == .raw }
-                if !raws.isEmpty {
-                    Button { converting = raws } label: { Image(systemName: "wand.and.stars") }
-                        .accessibilityLabel(tr("Chuyển RAW"))
-                }
-                Button(role: .destructive) { confirmDelete = true } label: { Image(systemName: "trash") }
-                    .disabled(chosen.isEmpty)
-                    .confirmationDialog(tr("Xoá %@ tệp?", "\(chosen.count)"), isPresented: $confirmDelete, titleVisibility: .visible) {
-                        Button(tr("Xoá %@ tệp", "\(chosen.count)"), role: .destructive) {
-                            let ids = selected
-                            selected = []
-                            Task { await captures.deleteItems(ids) }
-                        }
-                        Button(tr("Huỷ"), role: .cancel) {}
-                    } message: {
-                        Text(chosen.contains(where: \.inPhotos)
-                             ? tr("Ảnh đã lưu trong Ảnh của iPhone sẽ bị xoá khỏi Ảnh (vào mục Đã xoá gần đây). Ảnh trên thẻ nhớ vẫn còn.")
-                             : tr("Ảnh trên thẻ nhớ vẫn còn."))
-                    }
-            }
-            .buttonStyle(.bordered)
-            .padding()
-            .background(.bar)
-        }
-    }
-}
-
-/// Full-screen viewer for the phone library: swipe between photos, share, save to Photos,
-/// open RAW files in the editor, delete from the app.
+/// Full-screen viewer for the phone library: swipe between photos, share, edit, see the shooting
+/// info. Delete takes the photo away at once, with Undo; the question comes once, for all of
+/// them, when the viewer closes.
 struct PhoneViewer: View {
     @EnvironmentObject var captures: CaptureCoordinator
     @EnvironmentObject var looks: LookStore
@@ -325,24 +14,23 @@ struct PhoneViewer: View {
 
     let items: [CapturedItem]
     @State private var current: String
-    @State private var removed: Set<String> = []
-    @State private var confirmDelete = false
-    @State private var editing: CapturedItem?
+    /// Order in which photos were removed, for Undo.
+    @State private var removed: [String] = []
+    @State private var editing: EditBatch?
     @State private var shareURL: URL?
     @State private var busy = false
     @State private var zoomed = false
     @State private var info: CapturedItem?
-    @State private var denoising: (url: URL, iso: Int?, item: CapturedItem)?
-    @State private var currentISO: Int?
     @State private var exifLine: String?
     @AppStorage(ExifDisplay.viewerKey) private var showExif = true
+    @ObservedObject private var theme = Theme.shared
 
     init(items: [CapturedItem], startID: String) {
         self.items = items
         _current = State(initialValue: startID)
     }
 
-    private var shown: [CapturedItem] { items.filter { !removed.contains($0.id) } }
+    private var shown: [CapturedItem] { items.filter { !captures.bin.contains($0.id) } }
     private var item: CapturedItem? { shown.first { $0.id == current } }
 
     var body: some View {
@@ -353,14 +41,18 @@ struct PhoneViewer: View {
             }
             .ignoresSafeArea()
         }
-        .overlay(alignment: .top) { topBar }
-        .overlay(alignment: .bottom) {
-            VStack(alignment: .leading, spacing: 6) {
-                if showExif, let exifLine, !zoomed { ExifBadge(text: exifLine).padding(.horizontal) }
-                bottomBar
+        .overlay(alignment: .top) {
+            if !zoomed {
+                ToolBarRow(title: item?.name ?? "", subtitle: item.map { CardPhotoViewer.time.string(from: $0.date) },
+                           leading: tr("Đóng"), onLeading: { dismiss() }) {
+                    Text(position).font(.footnote.monospacedDigit()).foregroundStyle(Palette.dim)
+                }
+                .background(.black.opacity(0.45))
             }
         }
+        .overlay(alignment: .bottom) { if !zoomed { bottom } }
         .statusBarHidden()
+        .preferredColorScheme(.dark)
         .sheet(isPresented: Binding(get: { shareURL != nil }, set: { if !$0 { shareURL = nil } })) {
             if let shareURL { ShareSheet(items: [shareURL]) }
         }
@@ -374,143 +66,94 @@ struct PhoneViewer: View {
                 return (meta, thumb?.cgImage.flatMap(Histogram.init))
             }
         }
-        .sheet(isPresented: Binding(get: { denoising != nil }, set: { if !$0 { denoising = nil } })) {
-            if let d = denoising { DenoiseView(url: d.url, iso: d.iso, item: d.item).environmentObject(captures) }
+        .fullScreenCover(item: $editing) { b in
+            PhotoEditView(items: b.items).environmentObject(captures).environmentObject(looks)
         }
-        .task(id: current) { await readISO() }
-        .fullScreenCover(item: $editing) { i in
-            NavigationStack {
-                RAWEditView(editor: RAWEditor(url: i.url, looks: looks))
-                    .environmentObject(captures)
-                    .toolbar {
-                        ToolbarItem(placement: .navigationBarLeading) { Button(tr("Đóng")) { editing = nil } }
-                    }
-            }
+        .task(id: current) {
+            exifLine = nil
+            guard showExif, let item, item.kind != .video else { return }
+            let line = await captures.exifLine(for: item, fetch: true)
+            if current == item.id { exifLine = line }
         }
     }
 
-    private var topBar: some View {
-        HStack {
-            Button { dismiss() } label: {
-                Image(systemName: "xmark").font(.headline).foregroundStyle(.white)
-                    .frame(width: 40, height: 40).background(.black.opacity(0.5), in: Circle())
-            }
-            Spacer()
-            if let item {
-                VStack(alignment: .trailing, spacing: 2) {
-                    HStack(spacing: 4) {
-                        if item.inPhotos { Image(systemName: "photo.on.rectangle").font(.caption) }
-                        Text(item.name).font(.subheadline.weight(.semibold))
-                    }
-                    Text(CardPhotoViewer.time.string(from: item.date)).font(.caption).foregroundStyle(.white.opacity(0.7))
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
-            }
-        }
-        .padding()
+    private var position: String {
+        guard let i = shown.firstIndex(where: { $0.id == current }) else { return "" }
+        return "\(i + 1)/\(shown.count)"
     }
 
-    @ViewBuilder
-    private var bottomBar: some View {
-        if let item {
-            HStack(spacing: 14) {
-                if let i = shown.firstIndex(where: { $0.id == item.id }) {
-                    Text("\(i + 1)/\(shown.count)").font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
-                }
-                Spacer()
-                Button(role: .destructive) { confirmDelete = true } label: { Image(systemName: "trash") }
-                    .confirmationDialog(tr("Xoá %@?", "\(item.name)"), isPresented: $confirmDelete, titleVisibility: .visible) {
-                        Button(item.inPhotos ? tr("Xoá khỏi Ảnh của iPhone") : tr("Xoá khỏi app"), role: .destructive) { delete(item) }
-                        Button(tr("Huỷ"), role: .cancel) {}
-                    } message: {
-                        Text(item.inPhotos ? tr("Ảnh vào mục Đã xoá gần đây của Ảnh. Ảnh trên thẻ nhớ vẫn còn.")
-                                           : tr("Ảnh trên thẻ nhớ vẫn còn."))
-                    }
-                Button {
-                    Task {
-                        busy = true
-                        shareURL = await captures.ensureLocal(item)
-                        busy = false
-                    }
-                } label: { Image(systemName: "square.and.arrow.up") }
-                    .disabled(busy)
-                if !item.inPhotos {
-                    Button {
-                        Task { _ = await captures.saveItemsToPhotos([item]) }
-                    } label: { Image(systemName: "photo.on.rectangle.angled") }
-                        .accessibilityLabel(tr("Lưu vào Ảnh"))
-                }
-                Button { info = item } label: { Image(systemName: "info.circle") }
-                    .accessibilityLabel(tr("Thông tin ảnh"))
-                if item.kind != .raw, item.kind != .video {
-                    Button {
+    private var bottom: some View {
+        VStack(spacing: 0) {
+            if !removed.isEmpty {
+                RemovedBar(count: removed.count) { undo() }.padding(.bottom, 10)
+            }
+            if let exifLine {
+                Text(exifLine)
+                    .font(.system(size: 19, weight: .semibold).width(.condensed).monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .frame(maxWidth: .infinity)
+                    .background(.black.opacity(0.45))
+            }
+            HStack(spacing: 0) {
+                if let item {
+                    NamedAction(title: tr("Chia sẻ"), icon: "square.and.arrow.up", disabled: busy) {
                         Task {
                             busy = true
-                            if let url = await captures.ensureLocal(item) { denoising = (url, PhotoMeta.iso(of: url), item) }
+                            shareURL = await captures.ensureLocal(item)
                             busy = false
                         }
-                    } label: {
-                        Label((currentISO ?? 0) >= 6400 ? tr("Khử nhiễu") : "", systemImage: "sparkles")
                     }
-                    .tint((currentISO ?? 0) >= 6400 ? .yellow : .white)
-                    .accessibilityLabel(tr("Khử nhiễu"))
-                    .disabled(busy)
-                }
-                if item.kind == .raw {
-                    Button {
-                        Task {
-                            busy = true
-                            if await captures.ensureLocal(item) != nil { editing = item }
-                            busy = false
-                        }
-                    } label: {
-                        if busy {
-                            ProgressView().tint(.black)
-                        } else {
-                            Label(tr("Chỉnh RAW"), systemImage: "slider.horizontal.3")
-                                .foregroundStyle(.black)
-                                .lineLimit(1)
-                                .fixedSize()
+                    if item.kind != .video {
+                        NamedAction(title: tr("Sửa"), icon: "slider.horizontal.3", disabled: busy) { editing = EditBatch(items: [item]) }
+                    }
+                    if !item.inPhotos {
+                        NamedAction(title: tr("Lưu vào Ảnh"), icon: "square.and.arrow.down") {
+                            Task { _ = await captures.saveItemsToPhotos([item]) }
                         }
                     }
-                    // The bar tints everything white; a filled button needs dark text on it.
-                    .buttonStyle(.borderedProminent)
-                    .tint(.white)
-                    .disabled(busy)
+                    NamedAction(title: tr("Thông tin"), icon: "info.circle") { info = item }
+                    NamedAction(title: tr("Xoá"), icon: "trash", color: Palette.danger) { remove(item) }
                 }
             }
-            .buttonStyle(.bordered)
-            .tint(.white)
-            .padding()
-            .background(.black.opacity(0.5))
+            .padding(.horizontal, 8).padding(.top, 6)
+            .background(Palette.card.ignoresSafeArea(edges: .bottom))
         }
+        .foregroundStyle(Palette.text)
     }
 
-    /// ISO of the photo on screen, so the denoise button stands out above ISO 6400.
-    private func readISO() async {
-        currentISO = nil
-        exifLine = nil
-        if let item, item.kind != .video, showExif {
-            exifLine = await captures.exifLine(for: item, fetch: true)
-        }
-        guard let item, item.kind == .jpeg || item.kind == .heif else { return }
-        if item.hasLocalFile { currentISO = PhotoMeta.iso(of: item.url) }
-    }
-
-    private func delete(_ item: CapturedItem) {
+    private func remove(_ item: CapturedItem) {
         let list = shown
         let i = list.firstIndex(where: { $0.id == item.id }) ?? 0
-        Task {
-            await captures.deleteItems([item.id])
-            // Photos may still hold it if the user cancelled iOS's confirmation.
-            guard !captures.items.contains(where: { $0.id == item.id }) else { return }
-            removed.insert(item.id)
-            let rest = shown
-            if rest.isEmpty { dismiss(); return }
-            current = rest[min(i, rest.count - 1)].id
+        let next = i + 1 < list.count ? list[i + 1] : (i > 0 ? list[i - 1] : nil)
+        captures.bin.insert(item.id)
+        removed.append(item.id)
+        if let next { current = next.id } else { dismiss() }
+    }
+
+    private func undo() {
+        guard let id = removed.popLast() else { return }
+        captures.bin.remove(id)
+        current = id
+    }
+}
+
+/// "2 photos to delete when you close", with Undo.
+struct RemovedBar: View {
+    let count: Int
+    let undo: () -> Void
+    @ObservedObject private var theme = Theme.shared
+    var body: some View {
+        HStack {
+            Text(tr("%@ ảnh sẽ xoá khi đóng", "\(count)")).font(.subheadline)
+            Spacer()
+            Button(tr("Hoàn tác"), action: undo).font(.subheadline.weight(.semibold)).foregroundStyle(theme.accent)
+                .frame(minHeight: 44)
         }
+        .foregroundStyle(Palette.text)
+        .padding(.horizontal, 14)
+        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 12)
     }
 }
 
@@ -619,10 +262,10 @@ struct Thumbnail: View {
             }
             .clipped()
         .overlay(alignment: .bottomLeading) {
-            let tag = item.kind == .raw ? "RAW" : item.kind == .video ? "VIDEO" : item.isStyledCopy ? "STYLE" : ""
-            if !tag.isEmpty {
-                Text(tag).font(.system(size: 9, weight: .bold)).padding(2)
-                    .background(Color.black.opacity(0.6)).padding(3)
+            if let tag {
+                Text(tag).font(.system(size: 11, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(Palette.ground.opacity(0.8), in: RoundedRectangle(cornerRadius: 4)).padding(4)
             }
         }
         .overlay(alignment: .topLeading) {
@@ -633,6 +276,15 @@ struct Thumbnail: View {
         .task(id: "\(item.id)-\(captures.editStamps[item.id] ?? 0)") {
             image = await Self.image(for: item, maxPixel: 300)
             if showExif, item.kind != .video { exif = await captures.exifLine(for: item, fetch: false) }
+        }
+    }
+
+    private var tag: String? {
+        if !item.inPhotos { return tr("Chỉ trong app") }
+        switch item.kind {
+        case .raw: return "RAW"
+        case .video: return "Video"
+        default: return item.isStyledCopy ? "Style" : nil
         }
     }
 

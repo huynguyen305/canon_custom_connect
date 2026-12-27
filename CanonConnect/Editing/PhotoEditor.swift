@@ -33,6 +33,8 @@ enum PhotoEditor {
         let context = CIContext(options: [.cacheIntermediates: false])
         var outputs: [(PHAsset, PHContentEditingOutput, String)] = []
         for (i, job) in jobs.enumerated() {
+            // Stopped before Photos was asked: nothing has changed yet.
+            if Task.isCancelled { return [] }
             progress?(i + 1, jobs.count)
             guard let asset = PhotosLibrary.asset(job.assetID), let input = await input(for: asset),
                   let url = input.fullSizeImageURL else {
