@@ -1,0 +1,7 @@
+91-ios-ask: iOS alert true, app alerts 0
+  buttons: Don’t Allow | Delete
+IMG_0101.JPG back: true
+IMG_0102.JPG back: true
+IMG_0103.JPG back: true
+groups found: true
+clean up, app alerts 1

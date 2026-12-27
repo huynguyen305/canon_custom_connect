@@ -1,0 +1,418 @@
+Command line invocation:
+    /Applications/Xcode_16.4.app/Contents/Developer/usr/bin/xcodebuild test-without-building -project CanonConnect.xcodeproj -scheme CanonConnect -destination id=FC67E6B0-AA11-4A98-B330-1A05649FBB2D -derivedDataPath build
+
+Resolve Package Graph
+
+
+Resolved source packages:
+  EOSCore: /Users/runner/work/canon_custom_connect/canon_custom_connect/Packages/EOSCore
+
+--- xcodebuild: WARNING: Using the first of multiple matching destinations:
+{ platform:iOS Simulator, arch:arm64, id:FC67E6B0-AA11-4A98-B330-1A05649FBB2D, OS:26.2, name:iPhone 17 }
+{ platform:iOS Simulator, arch:x86_64, id:FC67E6B0-AA11-4A98-B330-1A05649FBB2D, OS:26.2, name:iPhone 17 }
+2026-12-27 07:17:29.786684+0000 UICheck-Runner[8080:27995] [UIKit App Config] `UIScene` lifecycle will soon be required. Failure to adopt will result in an assert in the future.
+2026-12-27 07:17:29.799450+0000 UICheck-Runner[8080:27995] [Default] Running tests...
+    t =      nans Interface orientation changed to Portrait
+Test Suite 'All tests' started at 2026-12-27 07:17:35.460.
+Test Suite 'UICheck.xctest' started at 2026-12-27 07:17:35.460.
+Test Suite 'UICheck' started at 2026-12-27 07:17:35.461.
+Test Case '-[UICheck.UICheck test3Refuse]' started.
+    t =     0.00s Start Test at 2026-12-27 07:17:35.461
+    t =     0.49s Set Up
+    t =     0.49s     Setting device orientation to Portrait
+    t =     0.52s         Device orientation changed to Portrait
+    t =     0.55s         Wait for com.apple.springboard to idle
+    t =     0.63s Open com.huynguyen305.canoncustomconnect
+    t =     0.63s     Launch com.huynguyen305.canoncustomconnect
+    t =     6.11s         Setting up automation session
+    t =     7.26s         Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    10.79s Waiting 1.0s for "Allow Full Access" Button to exist
+    t =    11.79s     Checking `Expect predicate `existsNoRetry == 1` for object "Allow Full Access" Button`
+    t =    11.79s         Checking existence of `"Allow Full Access" Button`
+    t =    11.98s     Checking existence of `"Allow Full Access" Button`
+    t =    12.03s Tap "Allow Full Access" Button
+    t =    12.03s     Wait for com.apple.springboard to idle
+    t =    12.03s     Find the "Allow Full Access" Button
+    t =    12.07s     Check for interrupting elements affecting "Allow Full Access" Button
+    t =    12.14s     Synthesize event
+    t =    12.55s     Wait for com.apple.springboard to idle
+    t =    12.82s Waiting 1.0s for "Allow" Button to exist
+    t =    13.83s     Checking `Expect predicate `existsNoRetry == 1` for object "Allow" Button`
+    t =    13.83s         Checking existence of `"Allow" Button`
+    t =    13.87s         Capturing element debug description
+    t =    13.87s     Checking existence of `"Allow" Button`
+    t =    13.90s Collecting debug information to assist test failure triage
+    t =    13.90s     Requesting snapshot of accessibility hierarchy for app with pid 1669
+    t =    13.98s Waiting 1.0s for "OK" Button to exist
+    t =    14.99s     Checking `Expect predicate `existsNoRetry == 1` for object "OK" Button`
+    t =    14.99s         Checking existence of `"OK" Button`
+    t =    15.03s         Capturing element debug description
+    t =    15.04s     Checking existence of `"OK" Button`
+    t =    15.08s Collecting debug information to assist test failure triage
+    t =    15.08s     Requesting snapshot of accessibility hierarchy for app with pid 1669
+    t =    15.16s Waiting 1.0s for "Allow Full Access" Button to exist
+    t =    16.16s     Checking `Expect predicate `existsNoRetry == 1` for object "Allow Full Access" Button`
+    t =    16.16s         Checking existence of `"Allow Full Access" Button`
+    t =    16.19s         Capturing element debug description
+    t =    16.19s     Checking existence of `"Allow Full Access" Button`
+    t =    16.22s Collecting debug information to assist test failure triage
+    t =    16.22s     Requesting snapshot of accessibility hierarchy for app with pid 1669
+    t =    16.30s Waiting 1.0s for "Allow" Button to exist
+    t =    17.31s     Checking `Expect predicate `existsNoRetry == 1` for object "Allow" Button`
+    t =    17.31s         Checking existence of `"Allow" Button`
+    t =    17.33s         Capturing element debug description
+    t =    17.34s     Checking existence of `"Allow" Button`
+    t =    17.36s Collecting debug information to assist test failure triage
+    t =    17.36s     Requesting snapshot of accessibility hierarchy for app with pid 1669
+    t =    17.42s Waiting 1.0s for "OK" Button to exist
+    t =    18.43s     Checking `Expect predicate `existsNoRetry == 1` for object "OK" Button`
+    t =    18.43s         Checking existence of `"OK" Button`
+    t =    18.46s         Capturing element debug description
+    t =    18.46s     Checking existence of `"OK" Button`
+    t =    18.49s Collecting debug information to assist test failure triage
+    t =    18.49s     Requesting snapshot of accessibility hierarchy for app with pid 1669
+    t =    20.59s Waiting 4.0s for Button (First Match) to exist
+    t =    21.63s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    21.63s         Checking existence of `Button (First Match)`
+    t =    21.70s Get all elements bound by index for: Elements matching predicate 'label == "Library"'
+    t =    21.81s Find the Button (Element at index 0)
+    t =    21.93s Tap "Library" Button
+    t =    21.93s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    21.94s     Find the "Library" Button
+    t =    22.21s     Check for interrupting elements affecting "Library" Button
+    t =    22.28s     Synthesize event
+    t =    22.63s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    24.47s Waiting 4.0s for Button (First Match) to exist
+    t =    25.53s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    25.53s         Checking existence of `Button (First Match)`
+    t =    25.59s Get all elements bound by index for: Elements matching predicate 'label == "Select"'
+    t =    25.64s Find the Button (Element at index 0)
+    t =    25.71s Tap "Select" Button
+    t =    25.71s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    25.72s     Find the "Select" Button
+    t =    25.78s     Check for interrupting elements affecting "Select" Button
+    t =    25.83s     Synthesize event
+    t =    26.15s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    26.87s Waiting 4.0s for Button (First Match) to exist
+    t =    27.90s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    27.90s         Checking existence of `Button (First Match)`
+    t =    27.96s Get all elements bound by index for: Elements matching predicate 'label == "IMG_0102.JPG"'
+    t =    27.99s Find the Button (Element at index 0)
+    t =    28.03s Tap "IMG_0102.JPG" Button
+    t =    28.03s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    28.04s     Find the "IMG_0102.JPG" Button
+    t =    28.07s     Check for interrupting elements affecting "IMG_0102.JPG" Button
+    t =    28.10s     Synthesize event
+    t =    28.39s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    29.32s Waiting 4.0s for Button (First Match) to exist
+    t =    30.32s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    30.32s         Checking existence of `Button (First Match)`
+    t =    30.40s Get all elements bound by index for: Elements matching predicate 'label == "IMG_0103.JPG"'
+    t =    30.43s Find the Button (Element at index 0)
+    t =    30.48s Tap "IMG_0103.JPG" Button
+    t =    30.48s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    30.49s     Find the "IMG_0103.JPG" Button
+    t =    30.52s     Check for interrupting elements affecting "IMG_0103.JPG" Button
+    t =    30.55s     Synthesize event
+    t =    30.84s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    31.55s Waiting 4.0s for Button (First Match) to exist
+    t =    32.62s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    32.62s         Checking existence of `Button (First Match)`
+    t =    32.69s Get all elements bound by index for: Elements matching predicate 'label == "IMG_0101.JPG"'
+    t =    32.72s Find the Button (Element at index 0)
+    t =    32.76s Tap "IMG_0101.JPG" Button
+    t =    32.76s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    32.76s     Find the "IMG_0101.JPG" Button
+    t =    32.81s     Check for interrupting elements affecting "IMG_0101.JPG" Button
+    t =    32.86s     Synthesize event
+    t =    33.15s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    33.86s Waiting 4.0s for Button (First Match) to exist
+    t =    34.90s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    34.90s         Checking existence of `Button (First Match)`
+    t =    34.95s Get all elements bound by index for: Elements matching predicate 'label == "Save to Photos"'
+    t =    34.98s Find the Button (Element at index 0)
+    t =    35.04s Tap "Save to Photos" Button
+    t =    35.04s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    35.05s     Find the "Save to Photos" Button
+    t =    35.10s     Check for interrupting elements affecting "Save to Photos" Button
+    t =    35.18s     Synthesize event
+    t =    35.48s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    42.20s Waiting 4.0s for Button (First Match) to exist
+    t =    43.21s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    43.21s         Checking existence of `Button (First Match)`
+    t =    43.26s Get all elements bound by index for: Elements matching predicate 'label == "IMG_0103.JPG"'
+    t =    43.29s Find the Button (Element at index 0)
+    t =    43.32s Tap "IMG_0103.JPG" Button
+    t =    43.32s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    43.32s     Find the "IMG_0103.JPG" Button
+    t =    43.34s     Check for interrupting elements affecting "IMG_0103.JPG" Button
+    t =    43.38s     Synthesize event
+    t =    43.67s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    45.48s Waiting 4.0s for Button (First Match) to exist
+    t =    46.51s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    46.51s         Checking existence of `Button (First Match)`
+    t =    46.55s Get all elements bound by index for: Elements matching predicate 'label == "Delete"'
+    t =    46.59s Find the Button (Element at index 0)
+    t =    46.64s Tap "Delete" Button
+    t =    46.64s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    46.64s     Find the "Delete" Button
+    t =    46.67s     Check for interrupting elements affecting "Delete" Button
+    t =    46.70s     Synthesize event
+    t =    47.01s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    48.73s Waiting 4.0s for Button (First Match) to exist
+    t =    49.78s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    49.78s         Checking existence of `Button (First Match)`
+    t =    49.82s Get all elements bound by index for: Elements matching predicate 'label == "Delete"'
+    t =    49.85s Find the Button (Element at index 0)
+    t =    49.90s Tap "Delete" Button
+    t =    49.90s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    49.91s     Find the "Delete" Button
+    t =    49.93s     Check for interrupting elements affecting "Delete" Button
+    t =    49.96s     Synthesize event
+    t =    50.27s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    52.16s Waiting 4.0s for Button (First Match) to exist
+    t =    53.20s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    53.20s         Checking existence of `Button (First Match)`
+    t =    53.22s Get all elements bound by index for: Elements matching predicate 'label == "Close"'
+    t =    53.29s Find the Button (Element at index 0)
+    t =    53.33s Tap "Close" Button
+    t =    53.33s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    53.33s     Find the "Close" Button
+    t =    53.37s     Check for interrupting elements affecting "Close" Button
+    t =    53.40s     Synthesize event
+    t =    53.68s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    54.76s Waiting 5.0s for Alert (First Match) to exist
+    t =    55.81s     Checking `Expect predicate `existsNoRetry == 1` for object Alert (First Match)`
+    t =    55.81s         Checking existence of `Alert (First Match)`
+    t =    55.95s         Capturing element debug description
+    t =    56.81s     Checking `Expect predicate `existsNoRetry == 1` for object Alert (First Match)`
+    t =    56.82s         Checking existence of `Alert (First Match)`
+    t =    56.86s Get number of matches for: Descendants matching type Alert
+    t =    57.06s Get all elements bound by index for: Descendants matching type Button
+    t =    57.17s Find the Button (Element at index 0)
+    t =    57.24s Find the Button (Element at index 1)
+    t =    57.27s Tap "Don’t Allow" Button
+    t =    57.27s     Wait for com.apple.springboard to idle
+    t =    57.28s     Find the "Don’t Allow" Button
+    t =    57.33s     Check for interrupting elements affecting "Don’t Allow" Button
+    t =    57.38s     Synthesize event
+    t =    57.68s     Wait for com.apple.springboard to idle
+    t =    60.13s Checking existence of `"IMG_0101.JPG" Button`
+    t =    60.17s Checking existence of `"IMG_0102.JPG" Button`
+    t =    60.19s Checking existence of `"IMG_0103.JPG" Button`
+    t =    60.21s Waiting 4.0s for Button (First Match) to exist
+    t =    61.26s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    61.26s         Checking existence of `Button (First Match)`
+    t =    61.30s Get all elements bound by index for: Elements matching predicate 'label == "IMG_0200.CR3"'
+    t =    61.32s Find the Button (Element at index 0)
+    t =    61.36s Tap "IMG_0200.CR3" Button
+    t =    61.36s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    61.37s     Find the "IMG_0200.CR3" Button
+    t =    61.39s     Check for interrupting elements affecting "IMG_0200.CR3" Button
+    t =    61.42s     Synthesize event
+    t =    61.72s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    64.80s Waiting 4.0s for Button (First Match) to exist
+    t =    65.80s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    65.81s         Checking existence of `Button (First Match)`
+    t =    65.83s Get all elements bound by index for: Elements matching predicate 'label == "Edit"'
+    t =    65.86s Find the Button (Element at index 0)
+    t =    65.91s Tap "Edit" Button
+    t =    65.91s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    65.91s     Find the "Edit" Button
+    t =    65.94s     Check for interrupting elements affecting "Edit" Button
+    t =    65.96s     Synthesize event
+    t =    66.27s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    72.05s Waiting 4.0s for Button (First Match) to exist
+    t =    73.07s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    73.07s         Checking existence of `Button (First Match)`
+    t =    73.13s Get all elements bound by index for: Elements matching predicate 'label == "Curve"'
+    t =    73.18s Find the Button (Element at index 0)
+    t =    73.23s Tap "Curve" Button
+    t =    73.23s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    73.23s     Find the "Curve" Button
+    t =    73.28s     Check for interrupting elements affecting "Curve" Button
+    t =    73.33s     Synthesize event
+    t =    73.62s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    74.34s Press Target Application 'com.huynguyen305.canoncustomconnect'[0.50, 0.66] for 0.1 seconds, then drag to Target Application 'com.huynguyen305.canoncustomconnect'[0.50, 0.58] with velocity of 500.00 pixels per second, and then hold for 0.0 seconds 
+    t =    74.34s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    74.34s     Find the Target Application 'com.huynguyen305.canoncustomconnect'
+    t =    74.38s     Check for interrupting elements affecting "Canon Connect" Application
+    t =    74.42s     Synthesize event
+    t =    74.42s         Find the Target Application 'com.huynguyen305.canoncustomconnect'
+    t =    74.45s         Find the Target Application 'com.huynguyen305.canoncustomconnect'
+    t =    74.48s         Find the Target Application 'com.huynguyen305.canoncustomconnect'
+    t =    74.51s         Find the Target Application 'com.huynguyen305.canoncustomconnect'
+    t =    74.54s         Find the Target Application 'com.huynguyen305.canoncustomconnect'
+    t =    75.06s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    77.22s Terminate com.huynguyen305.canoncustomconnect:8663
+    t =    78.30s Tear Down
+Test Case '-[UICheck.UICheck test3Refuse]' passed (78.565 seconds).
+Test Case '-[UICheck.UICheck test5Clean]' started.
+    t =     0.00s Start Test at 2026-12-27 07:18:54.028
+    t =     0.05s Set Up
+    t =     0.05s     Setting device orientation to Portrait
+    t =     0.06s         Wait for com.apple.springboard to idle
+    t =     0.06s Open com.huynguyen305.canoncustomconnect
+    t =     0.06s     Launch com.huynguyen305.canoncustomconnect
+    t =     0.69s         Setting up automation session
+    t =     2.57s         Wait for com.huynguyen305.canoncustomconnect to idle
+    t =     5.31s Waiting 1.0s for "Allow Full Access" Button to exist
+    t =     6.31s     Checking `Expect predicate `existsNoRetry == 1` for object "Allow Full Access" Button`
+    t =     6.32s         Checking existence of `"Allow Full Access" Button`
+    t =     6.39s         Capturing element debug description
+    t =     6.39s     Checking existence of `"Allow Full Access" Button`
+    t =     6.43s Collecting debug information to assist test failure triage
+    t =     6.43s     Requesting snapshot of accessibility hierarchy for app with pid 1669
+    t =     6.54s Waiting 1.0s for "Allow" Button to exist
+    t =     7.55s     Checking `Expect predicate `existsNoRetry == 1` for object "Allow" Button`
+    t =     7.55s         Checking existence of `"Allow" Button`
+    t =     7.58s         Capturing element debug description
+    t =     7.58s     Checking existence of `"Allow" Button`
+    t =     7.61s Collecting debug information to assist test failure triage
+    t =     7.61s     Requesting snapshot of accessibility hierarchy for app with pid 1669
+    t =     7.68s Waiting 1.0s for "OK" Button to exist
+    t =     8.68s     Checking `Expect predicate `existsNoRetry == 1` for object "OK" Button`
+    t =     8.68s         Checking existence of `"OK" Button`
+    t =     8.72s         Capturing element debug description
+    t =     8.72s     Checking existence of `"OK" Button`
+    t =     8.75s Collecting debug information to assist test failure triage
+    t =     8.75s     Requesting snapshot of accessibility hierarchy for app with pid 1669
+    t =     8.82s Waiting 1.0s for "Allow Full Access" Button to exist
+    t =     9.83s     Checking `Expect predicate `existsNoRetry == 1` for object "Allow Full Access" Button`
+    t =     9.83s         Checking existence of `"Allow Full Access" Button`
+    t =     9.85s         Capturing element debug description
+    t =     9.86s     Checking existence of `"Allow Full Access" Button`
+    t =     9.88s Collecting debug information to assist test failure triage
+    t =     9.88s     Requesting snapshot of accessibility hierarchy for app with pid 1669
+    t =     9.94s Waiting 1.0s for "Allow" Button to exist
+    t =    10.95s     Checking `Expect predicate `existsNoRetry == 1` for object "Allow" Button`
+    t =    10.95s         Checking existence of `"Allow" Button`
+    t =    10.98s         Capturing element debug description
+    t =    10.98s     Checking existence of `"Allow" Button`
+    t =    11.01s Collecting debug information to assist test failure triage
+    t =    11.01s     Requesting snapshot of accessibility hierarchy for app with pid 1669
+    t =    11.07s Waiting 1.0s for "OK" Button to exist
+    t =    12.07s     Checking `Expect predicate `existsNoRetry == 1` for object "OK" Button`
+    t =    12.07s         Checking existence of `"OK" Button`
+    t =    12.10s         Capturing element debug description
+    t =    12.10s     Checking existence of `"OK" Button`
+    t =    12.13s Collecting debug information to assist test failure triage
+    t =    12.13s     Requesting snapshot of accessibility hierarchy for app with pid 1669
+    t =    14.20s Waiting 4.0s for Button (First Match) to exist
+    t =    15.23s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    15.24s         Checking existence of `Button (First Match)`
+    t =    15.34s Get all elements bound by index for: Elements matching predicate 'label == "Library"'
+    t =    15.45s Find the Button (Element at index 0)
+    t =    15.62s Tap "Library" Button
+    t =    15.62s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    15.63s     Find the "Library" Button
+    t =    15.69s     Check for interrupting elements affecting "Library" Button
+    t =    15.79s     Synthesize event
+    t =    16.10s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    17.86s Waiting 4.0s for Button (First Match) to exist
+    t =    18.86s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    18.87s         Checking existence of `Button (First Match)`
+    t =    19.02s Get all elements bound by index for: Elements matching predicate 'label == "Clean up"'
+    t =    19.07s Find the Button (Element at index 0)
+    t =    19.17s Tap "Clean up" Button
+    t =    19.17s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    19.17s     Find the "Clean up" Button
+    t =    19.21s     Check for interrupting elements affecting "Clean up" Button
+    t =    19.25s     Synthesize event
+    t =    19.55s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    20.62s Waiting 150.0s for "Review all" Button to exist
+    t =    21.67s     Checking `Expect predicate `existsNoRetry == 1` for object "Review all" Button`
+    t =    21.67s         Checking existence of `"Review all" Button`
+    t =    21.80s         Capturing element debug description
+    t =    22.64s     Checking `Expect predicate `existsNoRetry == 1` for object "Review all" Button`
+    t =    22.64s         Checking existence of `"Review all" Button`
+    t =    22.66s         Capturing element debug description
+    t =    23.70s     Checking `Expect predicate `existsNoRetry == 1` for object "Review all" Button`
+    t =    23.70s         Checking existence of `"Review all" Button`
+    t =    23.75s         Capturing element debug description
+    t =    24.64s     Checking `Expect predicate `existsNoRetry == 1` for object "Review all" Button`
+    t =    24.64s         Checking existence of `"Review all" Button`
+    t =    24.67s         Capturing element debug description
+    t =    25.70s     Checking `Expect predicate `existsNoRetry == 1` for object "Review all" Button`
+    t =    25.71s         Checking existence of `"Review all" Button`
+    t =    25.89s Checking existence of `"Review all" Button`
+    t =    25.94s Waiting 4.0s for Button (First Match) to exist
+    t =    26.97s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    26.97s         Checking existence of `Button (First Match)`
+    t =    27.01s Get all elements bound by index for: Elements matching predicate 'label == "Review all"'
+    t =    27.10s Find the Button (Element at index 0)
+    t =    27.15s Tap "Review all" Button
+    t =    27.15s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    27.16s     Find the "Review all" Button
+    t =    27.20s     Check for interrupting elements affecting "Review all" Button
+    t =    27.24s     Synthesize event
+    t =    27.54s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    30.44s Waiting 4.0s for Button (First Match) to exist
+    t =    31.52s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    31.52s         Checking existence of `Button (First Match)`
+    t =    31.57s Get all elements bound by index for: Elements matching predicate 'label == "Keep"'
+    t =    31.66s Find the Button (Element at index 0)
+    t =    31.71s Tap "Keep" Button
+    t =    31.71s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    31.72s     Find the "Keep" Button
+    t =    31.77s     Check for interrupting elements affecting "Keep" Button
+    t =    31.82s     Synthesize event
+    t =    32.12s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    33.83s Waiting 4.0s for Button (First Match) to exist
+    t =    34.87s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    34.88s         Checking existence of `Button (First Match)`
+    t =    34.92s Get all elements bound by index for: Elements matching predicate 'label == "Delete"'
+    t =    34.98s Find the Button (Element at index 0)
+    t =    35.04s Tap "Delete" Button
+    t =    35.04s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    35.05s     Find the "Delete" Button
+    t =    35.12s     Check for interrupting elements affecting "Delete" Button
+    t =    35.16s     Synthesize event
+    t =    35.50s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    37.22s Waiting 4.0s for Button (First Match) to exist
+    t =    38.27s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    38.27s         Checking existence of `Button (First Match)`
+    t =    38.35s Get all elements bound by index for: Elements matching predicate 'label == "Delete"'
+    t =    38.40s Find the Button (Element at index 0)
+    t =    38.53s Tap "Delete" Button
+    t =    38.53s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    38.54s     Find the "Delete" Button
+    t =    38.60s     Check for interrupting elements affecting "Delete" Button
+    t =    38.64s     Synthesize event
+    t =    38.94s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    40.79s Waiting 4.0s for Button (First Match) to exist
+    t =    41.85s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    41.85s         Checking existence of `Button (First Match)`
+    t =    41.88s Tap Button (First Match)
+    t =    41.88s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    41.88s     Find the Button (First Match)
+    t =    41.90s     Check for interrupting elements affecting "Delete 2" Button
+    t =    41.95s     Synthesize event
+    t =    42.25s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    45.33s Get number of matches for: Descendants matching type Alert
+    t =    45.38s Checking existence of `Alert (First Match)`
+    t =    45.39s Tap "Delete" Button
+    t =    45.39s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    45.40s     Find the "Delete" Button
+    t =    45.44s     Check for interrupting elements affecting "Delete" Button
+    t =    45.50s     Synthesize event
+    t =    45.78s     Wait for com.huynguyen305.canoncustomconnect to idle
+    t =    48.14s Terminate com.huynguyen305.canoncustomconnect:12512
+    t =    49.23s Tear Down
+Test Case '-[UICheck.UICheck test5Clean]' passed (49.408 seconds).
+Test Suite 'UICheck' passed at 2026-12-27 07:19:43.435.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 127.973 (127.975) seconds
+Test Suite 'UICheck.xctest' passed at 2026-12-27 07:19:43.436.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 127.973 (127.976) seconds
+Test Suite 'All tests' passed at 2026-12-27 07:19:43.437.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 127.973 (127.978) seconds
+2026-12-27 07:19:44.449 xcodebuild[7483:26185] [MT] IDETestOperationsObserverDebug: 145.124 elapsed -- Testing started completed.
+2026-12-27 07:19:44.449 xcodebuild[7483:26185] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-27 07:19:44.449 xcodebuild[7483:26185] [MT] IDETestOperationsObserverDebug: 145.124 sec, +145.124 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/runner/work/canon_custom_connect/canon_custom_connect/build/Logs/Test/Test-CanonConnect-2026.12.27_07-17-19-+0000.xcresult
+
+** TEST EXECUTE SUCCEEDED **
+
+Testing started
