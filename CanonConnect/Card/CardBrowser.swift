@@ -725,10 +725,15 @@ enum ThumbCache {
 
 extension CardBrowser {
     func demoFill() {
-        entries = (0..<14).map { i in
-            Entry(id: "d\(i)", source: .ptp(handle: UInt32(i)), name: i < 3 ? "IMG_010\(i + 1).JPG" : i % 4 == 0 ? "IMG_02\(i + 10).CR3" : "IMG_02\(i + 10).JPG",
-                  size: 5_000_000, date: Date().addingTimeInterval(i < 3 ? Double(-100 + 2 * i) : Double(-i * 9000)))
+        var list: [Entry] = []
+        for i in 0..<14 {
+            let ext: String = (i >= 3 && i % 4 == 0) ? "CR3" : "JPG"
+            let number: Int = i < 3 ? 101 + i : 210 + i
+            let ago: Double = i < 3 ? Double(100 - 2 * i) : Double(i) * 9000
+            list.append(Entry(id: "d\(i)", source: .ptp(handle: UInt32(i)), name: "IMG_0\(number).\(ext)",
+                              size: 5_000_000, date: Date().addingTimeInterval(-ago)))
         }
+        entries = list
         let t = SampleScene.make(width: 240, height: 160).map { UIImage(cgImage: $0) }
         for e in entries { thumbnails[e.id] = t }
     }
