@@ -383,9 +383,7 @@ private struct CurveEditor: View {
                     ctx.stroke(dot, with: .color(theme.accent), lineWidth: 2.5)
                 }
             }
-            .background(Palette.card)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .contentShape(Rectangle())
+            .contentShape(Rectangle().inset(by: -14))
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { g in
                     let i = grabbed ?? min(4, max(0, Int((g.startLocation.x / max(w, 1) * 4).rounded())))
@@ -396,6 +394,9 @@ private struct CurveEditor: View {
                 }
                 .onEnded { _ in grabbed = nil })
         }
+        // Room for the points at both ends.
+        .padding(14)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
         .accessibilityLabel(tr("Đường cong"))
     }
 }

@@ -192,7 +192,7 @@ struct SimilarGroupsView: View {
                             Button { keep[c.id] = out } label: {
                                 Thumbnail(item: c.member.item)
                                     .opacity(out ? 0.4 : 1)
-                                    .overlay(alignment: .bottomTrailing) {
+                                    .overlay(alignment: .topTrailing) {
                                         Text(out ? tr("Xoá") : tr("Giữ")).font(.footnote.weight(.bold))
                                             .padding(.horizontal, 8).padding(.vertical, 2)
                                             .foregroundStyle(Palette.ink)
