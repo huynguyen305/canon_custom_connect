@@ -234,6 +234,16 @@ final class AppModel: ObservableObject {
             self?.usb.start()
         }
         StorageCleaner.runWeeklyIfDue()
+        Demo.seed()
+        if Demo.env["DEMO_CAMERA"] != nil {
+            let cam = FakeCamera()
+            Task { @MainActor in
+                await begin(with: cam)
+                card.demoFill()
+                // A turn of the dial on the camera.
+                if Demo.env["DEMO_DIAL"] != nil { try? await Task.sleep(nanoseconds: 6_000_000_000); cam.event(.iso, 0x78) }
+            }
+        }
     }
 
     // MARK: Connection

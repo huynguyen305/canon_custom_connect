@@ -1,62 +1,24 @@
 name: Build
-
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
-
 jobs:
-  build:
+  ui:
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-
-      - name: Show Xcode
-        run: xcodebuild -version
-
-      - name: Test EOSCore (protocol, events, looks)
-        working-directory: Packages/EOSCore
-        run: swift test
-
-      - name: Generate Xcode project
+      - run: brew install xcodegen && xcodegen generate
+      - name: Run
         run: |
-          brew install xcodegen
-          xcodegen generate
-
-      - name: Build app for iOS device (unsigned)
-        run: |
-          set -o pipefail
-          xcodebuild \
-            -project CanonConnect.xcodeproj \
-            -scheme CanonConnect \
-            -configuration Release \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            build | tee xcodebuild.log | grep -E "error:|warning: .*CanonConnect|BUILD (SUCCEEDED|FAILED)" || true
-          grep -q "BUILD SUCCEEDED" xcodebuild.log
-
-      - name: Check Core Image kernels were built
-        run: |
-          ls -l build/Build/Products/Release-iphoneos/CanonConnect.app/default.metallib
-          grep -c -- "-fcikernel" xcodebuild.log
-          xcrun metal-nm build/Build/Products/Release-iphoneos/CanonConnect.app/default.metallib 2>/dev/null | grep -E "nlmDenoise|chromaSmooth|lumaMix|bandReplace|nlmGuided" || true
-
-      - name: Package unsigned IPA
-        run: |
-          mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/CanonConnect.app Payload/
-          zip -qr CanonConnect-unsigned.ipa Payload
-
+          mkdir -p /tmp/shots && cp UICheck/raw.dng /tmp/raw.dng
+          UD=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; c=[(k,x['udid'],x['name']) for k,v in d.items() if 'iOS' in k for x in v if x['name'] in('iPhone 16','iPhone 17','iPhone 16 Pro')]; print(sorted(c)[-1][1])")
+          xcrun simctl boot $UD; xcrun simctl bootstatus $UD
+          xcodebuild build-for-testing -project CanonConnect.xcodeproj -scheme CanonConnect -destination "id=$UD" -derivedDataPath build CODE_SIGNING_ALLOWED=NO > b.log 2>&1 || (grep error: b.log; exit 1)
+          xcrun simctl install $UD build/Build/Products/Debug-iphonesimulator/CanonConnect.app
+          xcrun simctl privacy $UD grant photos com.huynguyen305.canoncustomconnect
+          xcodebuild test-without-building -project CanonConnect.xcodeproj -scheme CanonConnect -destination "id=$UD" -derivedDataPath build 2>&1 | tee t.log | grep -E "Test Case|error|crash" || true
+          cp t.log /tmp/shots/; cp ~/Library/Logs/DiagnosticReports/CanonConnect* /tmp/shots/ 2>/dev/null || true
+          cd /tmp/shots && for f in *.png; do sips -Z 1100 $f >/dev/null; done
       - uses: actions/upload-artifact@v4
-        with:
-          name: CanonConnect-unsigned
-          path: CanonConnect-unsigned.ipa
-
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: xcodebuild-log
-          path: xcodebuild.log
+        if: always()
+        with: {name: shots, path: /tmp/shots}

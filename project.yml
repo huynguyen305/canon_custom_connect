@@ -54,8 +54,16 @@ targets:
         NSLocalNetworkUsageDescription: "Connects to the Canon camera over Wi-Fi (EOS Utility mode) to shoot, show live view and receive photos."
         NSPhotoLibraryAddUsageDescription: "Saves photos and videos from the Canon camera to Photos."
         NSPhotoLibraryUsageDescription: "Saves photos from the Canon camera to Photos and shows them in the app without keeping a second copy."
+  UICheck:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [{path: UICheck, excludes: ["*.dng"]}]
+    dependencies: [{target: CanonConnect}]
+    settings: {base: {GENERATE_INFOPLIST_FILE: YES, PRODUCT_BUNDLE_IDENTIFIER: com.huynguyen305.uicheck}}
 schemes:
   CanonConnect:
     build:
       targets:
         CanonConnect: all
+    test:
+      targets: [UICheck]
