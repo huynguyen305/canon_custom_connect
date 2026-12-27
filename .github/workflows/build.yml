@@ -10,6 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen && xcodegen generate
+      - run: xcodebuild -version
       - name: Run
         run: |
           mkdir -p /tmp/shots && cp UICheck/raw.dng /tmp/raw.dng

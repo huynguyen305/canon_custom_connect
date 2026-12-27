@@ -37,8 +37,9 @@ final class FakeCamera: PTPTransport {
         }
     }
     static func note(_ s: String) {
-        log.append(s)
-        try? log.joined(separator: "\n").write(toFile: "/tmp/shots/camera.log", atomically: true, encoding: .utf8)
+        let u = "/tmp/shots/camera.log"
+        let old = (try? String(contentsOfFile: u, encoding: .utf8)) ?? ""
+        try? (old + s + "\n").write(toFile: u, atomically: true, encoding: .utf8)
     }
     func close() {}
 }

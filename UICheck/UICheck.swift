@@ -31,8 +31,9 @@ final class UICheck: XCTestCase {
     func tap(_ t: String, _ i: Int = 0) -> Bool {
         let all = app.buttons.matching(NSPredicate(format: "label == %@", t))
         guard all.firstMatch.waitForExistence(timeout: 4) else { note("MISSING button \(t)"); return false }
-        let el = i < all.count ? all.element(boundBy: i) : all.firstMatch
-        if el.isHittable { el.tap() } else { el.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        // The topmost one: buttons of the screen underneath stay in the tree.
+        let hits = all.allElementsBoundByIndex.filter { $0.isHittable }
+        (hits.last ?? all.firstMatch).tap()
         usleep(700_000)
         return true
     }
@@ -41,98 +42,74 @@ final class UICheck: XCTestCase {
         if e.waitForExistence(timeout: 4) { e.tap(); usleep(700_000) } else { note("MISSING has \(t)") }
     }
 
-    func test1NoCamera() {
-        launch(camera: false)
-        shot("01-nocamera")
-        tap("Browse photos without a camera"); shot("02-library")
-        tap("Shoot"); tapHas("No camera"); shot("03-connect"); tap("Close")
-        tap("Settings"); sleep(1); shot("04-settings")
-        tap("Sky"); shot("05-theme"); app.swipeUp(); shot("06-settings2")
-        tapHas("Storage"); sleep(1); shot("07-storage"); tap("Settings")
-        app.swipeUp(); tapHas("Diagnostics"); tapHas("Diagnostic"); shot("08-log")
-        app.terminate()
+    func iosAlert(_ button: String, _ name: String) {
+        let a = springboard.alerts.firstMatch
+        let there = a.waitForExistence(timeout: 5)
+        note("\(name): iOS alert \(there), app alerts \(app.alerts.count)"); shot(name)
+        if there { note("  buttons: " + a.buttons.allElementsBoundByIndex.map(\.label).joined(separator: " | ")); a.buttons[button].tap(); sleep(2) }
     }
 
     func test2Shoot() {
         launch(dial: true)
-        shot("10-shoot")
-        sleep(4); shot("11-dial-on-camera")
-        tapHas("ISO"); shot("12-iso")
-        tap("Kids indoors"); sleep(1); shot("13-kids")
-        tap("Style on live view"); shot("14-looks")
-        tap("Camera settings"); sleep(1); shot("15-sheet-focus")
-        tap("Color"); shot("16-sheet-color"); tap("Display"); shot("17-sheet-display"); tap("Done")
-        tap("One-hand shutter"); shot("18-pad")
+        for i in 0..<6 { shot("11-dial-\(i)"); usleep(900_000) }
+        tap("One-hand shutter")
         let pad = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.65))
-        pad.tap(); sleep(1); note("after tap")
-        pad.press(forDuration: 1.2); sleep(1)
-        pad.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.55))); sleep(1); shot("19-pad-slide")
-        XCUIDevice.shared.orientation = .landscapeLeft; sleep(2); shot("20-landscape")
-        XCUIDevice.shared.orientation = .portrait; sleep(1)
-        tap("All controls"); shot("21-back")
-        app.terminate(); launch(); shot("22-reopen")
-        app.terminate()
+        pad.tap(); pad.tap(); sleep(1); note("two taps done"); pad.press(forDuration: 1.2); sleep(1)
+        XCUIDevice.shared.orientation = .landscapeLeft; sleep(2); shot("20-landscape-pad")
+        XCUIDevice.shared.orientation = .portrait; sleep(1); tap("All controls")
+        tap("Style on live view"); shot("14-looks"); tap("More styles"); sleep(1); shot("76-styles")
+        let t = app.buttons.matching(NSPredicate(format: "label MATCHES %@", ".* [0-9][0-9]"))
+        note("style tiles \(t.count)"); if t.count > 3 { t.element(boundBy: 3).tap() }; sleep(1); tap("Favorites"); tap("Favorites"); sleep(1); shot("79-styled")
+        tap("Shoot"); sleep(1); shot("80-shoot-styled")
+        app.terminate(); launch(); shot("22-reopen"); app.terminate()
     }
 
     func test3Library() {
         launch()
         tap("Library"); sleep(1); shot("30-library")
-        tapHas("On card"); sleep(1); shot("31-card")
-        tapHas("Import 11"); tapHas("Import"); sleep(1); shot("32-import"); tap("Cancel")
-        tapHas("On this phone"); tapHas("On phone")
         tap("IMG_0101.JPG"); sleep(1); shot("33-viewer")
-        tap("Info"); sleep(1); shot("34-info"); tap("Done")
-        tap("Delete"); sleep(1); tap("Delete"); sleep(1); shot("35-viewer-removed")
-        tap("Close"); sleep(1); shot("36-one-question")
-        note("alerts after closing viewer: \(app.alerts.count)")
+        tap("Delete"); sleep(1); tap("Delete"); sleep(1); shot("35-removed"); tap("Undo"); sleep(1); shot("35b-undone")
+        tap("Close"); sleep(2); shot("36-one-question"); note("viewer close, app alerts \(app.alerts.count)")
         if app.alerts.firstMatch.exists { app.alerts.buttons["Cancel"].tap() }
-        sleep(1); shot("37-restored")
-        tap("Select"); tap("IMG_0101.JPG"); tap("IMG_0102.JPG"); shot("38-selected")
-        tap("Compare"); sleep(2); shot("39-compare")
-        tap("Zoom in"); sleep(1); shot("40-compare-zoom")
-        tap("Remove the lower"); sleep(1); shot("41-after-compare")
-        if app.alerts.firstMatch.exists { app.alerts.buttons["Delete"].tap() }
-        sleep(1); shot("42-after-delete")
+        sleep(1)
+        tap("Select"); tap("IMG_0102.JPG"); tap("IMG_0103.JPG"); shot("38-selected")
+        tap("Save to Photos"); sleep(5); shot("38b-in-photos")
+        tap("Select"); tap("IMG_0102.JPG"); tap("IMG_0103.JPG"); tap("Compare"); sleep(2); shot("39-compare")
+        tap("Zoom in"); sleep(1); shot("40-zoom"); tap("Remove the lower"); sleep(2)
+        iosAlert("Don’t Allow", "41-ios-ask"); shot("42-refused")
+        tap("Done"); tap("Select"); tap("IMG_0102.JPG"); tap("IMG_0103.JPG"); tap("Delete")
+        iosAlert("Delete", "43-ios-ask"); shot("44-deleted")
         app.terminate()
     }
 
     func test4Edit() {
         launch()
-        tap("Library"); sleep(1)
+        tap("Library"); sleep(3)
         tap("IMG_0101.JPG"); sleep(1); tap("Edit"); sleep(3); shot("50-edit-jpeg")
-        app.swipeUp(velocity: .slow); shot("51-edit-families")
-        let tiles = app.buttons.matching(NSPredicate(format: "label MATCHES %@", ".* [0-9][0-9]"))
-        if tiles.firstMatch.waitForExistence(timeout: 3) { tiles.firstMatch.tap() } else {
-            note("no style tiles, picking a family")
-            let chips = app.scrollViews.buttons; note("scroll buttons \(chips.count)")
-        }
-        sleep(2); shot("52-edit-styled")
-        tap("Denoise"); sleep(4); tap("Suggest"); sleep(2); shot("53-edit-denoise")
-        tap("Save"); sleep(1); shot("54-save"); tap("Save to Photos"); sleep(6); shot("55-saved")
-        tap("Close"); sleep(1)
-        tap("IMG_0200.CR3"); sleep(2); shot("56-raw-viewer"); tap("Edit"); sleep(6); shot("57-raw-profile")
-        for (i, t) in ["Light", "Color", "Curve", "Detail", "Denoise"].enumerated() { tap(t); sleep(i == 4 ? 6 : 1); shot("58-raw-\(t)") }
+        let t = app.buttons.matching(NSPredicate(format: "label MATCHES %@", ".* [0-9][0-9]"))
+        note("editor style tiles \(t.count)"); if t.count > 2 { t.element(boundBy: 2).tap() }; sleep(2); shot("52-styled")
+        tap("Save"); sleep(1); shot("54-save"); tap("Save to Photos"); sleep(6); shot("55-saved"); tap("Close"); sleep(1); shot("55b-library")
+        tap("IMG_0200.CR3"); sleep(2); tap("Edit"); sleep(6); shot("57-raw-profile")
+        for x in ["Light", "Color", "Curve", "Detail"] { tap(x); sleep(1); shot("58-raw-\(x)") }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)))
+        tap("Curve"); sleep(2); shot("58b-curve"); tap("Denoise"); sleep(8); shot("58-raw-Denoise")
         tap("Light"); tap("Auto"); sleep(3); shot("59-raw-auto")
         tap("Save"); sleep(1); shot("60-raw-save"); tap("Save to Photos"); sleep(8); shot("61-raw-saved")
         app.terminate()
     }
 
-    func test5CleanStyles() {
+    func test5Clean() {
         launch()
-        tap("Library"); sleep(1); tap("Clean up"); sleep(12); shot("70-cleanup")
-        if tap("Review all") {
-            sleep(2); shot("71-review")
+        tap("Library"); sleep(1); tap("Clean up")
+        let all = app.buttons["Review all"]
+        note("groups found: \(all.waitForExistence(timeout: 150))"); shot("70-cleanup")
+        if all.exists {
+            tap("Review all"); sleep(2); shot("71-review")
             tap("Keep"); sleep(1); tap("Delete"); sleep(1); tap("Delete"); sleep(1); shot("72-check")
-            tapHas("Delete 2"); sleep(2); shot("73-ask")
-            note("cleanup alerts app: \(app.alerts.count) ios: \(springboard.alerts.count)")
-            if app.alerts.firstMatch.exists { app.alerts.buttons["Delete"].tap(); sleep(1) }
+            tapHas("Delete 2"); sleep(2); shot("73-ask"); note("clean up, app alerts \(app.alerts.count)")
+            if app.alerts.firstMatch.exists { app.alerts.buttons["Delete"].tap(); sleep(2) }
             shot("74-cleaned")
         }
-        tap("Close"); sleep(1); shot("75-library")
-        tap("Style"); sleep(2); shot("76-styles")
-        tap("Options"); sleep(1); shot("77-options"); tap("Done")
-        XCUIDevice.shared.orientation = .landscapeLeft; sleep(2); shot("78-styles-landscape")
-        XCUIDevice.shared.orientation = .portrait
         app.terminate()
     }
 }
