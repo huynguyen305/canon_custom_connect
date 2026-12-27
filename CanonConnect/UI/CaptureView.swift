@@ -658,12 +658,8 @@ private struct ShootPad: View {
     }
 
     private func fire() {
-        if isVideo {
-            Task { await model.shutter() }
-        } else {
-            model.shutterDown()
-            model.shutterUp()
-        }
+        // A whole press and release per tap, so quick taps each take a picture.
+        Task { await model.shutter() }
     }
 }
 
