@@ -49,52 +49,15 @@ final class UICheck: XCTestCase {
         if there { note("  buttons: " + a.buttons.allElementsBoundByIndex.map(\.label).joined(separator: " | ")); a.buttons[button].tap(); sleep(2) }
     }
 
-    func test2Shoot() {
-        launch(dial: true)
-        for i in 0..<6 { shot("11-dial-\(i)"); usleep(900_000) }
-        tap("One-hand shutter")
-        let pad = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.65))
-        pad.tap(); pad.tap(); sleep(1); note("two taps done"); pad.press(forDuration: 1.2); sleep(1)
-        XCUIDevice.shared.orientation = .landscapeLeft; sleep(2); shot("20-landscape-pad")
-        XCUIDevice.shared.orientation = .portrait; sleep(1); tap("All controls")
-        tap("Style on live view"); shot("14-looks"); tap("More styles"); sleep(1); shot("76-styles")
-        let t = app.buttons.matching(NSPredicate(format: "label MATCHES %@", ".* [0-9][0-9]"))
-        note("style tiles \(t.count)"); if t.count > 3 { t.element(boundBy: 3).tap() }; sleep(1); tap("Favorites"); tap("Favorites"); sleep(1); shot("79-styled")
-        tap("Shoot"); sleep(1); shot("80-shoot-styled")
-        app.terminate(); launch(); shot("22-reopen"); app.terminate()
-    }
-
-    func test3Library() {
-        launch()
-        tap("Library"); sleep(1); shot("30-library")
-        tap("IMG_0101.JPG"); sleep(1); shot("33-viewer")
-        tap("Delete"); sleep(1); tap("Delete"); sleep(1); shot("35-removed"); tap("Undo"); sleep(1); shot("35b-undone")
-        tap("Close"); sleep(2); shot("36-one-question"); note("viewer close, app alerts \(app.alerts.count)")
-        if app.alerts.firstMatch.exists { app.alerts.buttons["Cancel"].tap() }
-        sleep(1)
-        tap("Select"); tap("IMG_0102.JPG"); tap("IMG_0103.JPG"); shot("38-selected")
-        tap("Save to Photos"); sleep(5); shot("38b-in-photos")
-        tap("Select"); tap("IMG_0102.JPG"); tap("IMG_0103.JPG"); tap("Compare"); sleep(2); shot("39-compare")
-        tap("Zoom in"); sleep(1); shot("40-zoom"); tap("Remove the lower"); sleep(2)
-        iosAlert("Don’t Allow", "41-ios-ask"); shot("42-refused")
-        tap("Done"); tap("Select"); tap("IMG_0102.JPG"); tap("IMG_0103.JPG"); tap("Delete")
-        iosAlert("Delete", "43-ios-ask"); shot("44-deleted")
-        app.terminate()
-    }
-
-    func test4Edit() {
-        launch()
-        tap("Library"); sleep(3)
-        tap("IMG_0101.JPG"); sleep(1); tap("Edit"); sleep(3); shot("50-edit-jpeg")
-        let t = app.buttons.matching(NSPredicate(format: "label MATCHES %@", ".* [0-9][0-9]"))
-        note("editor style tiles \(t.count)"); if t.count > 2 { t.element(boundBy: 2).tap() }; sleep(2); shot("52-styled")
-        tap("Save"); sleep(1); shot("54-save"); tap("Save to Photos"); sleep(6); shot("55-saved"); tap("Close"); sleep(1); shot("55b-library")
-        tap("IMG_0200.CR3"); sleep(2); tap("Edit"); sleep(6); shot("57-raw-profile")
-        for x in ["Light", "Color", "Curve", "Detail"] { tap(x); sleep(1); shot("58-raw-\(x)") }
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)))
-        tap("Curve"); sleep(2); shot("58b-curve"); tap("Denoise"); sleep(8); shot("58-raw-Denoise")
-        tap("Light"); tap("Auto"); sleep(3); shot("59-raw-auto")
-        tap("Save"); sleep(1); shot("60-raw-save"); tap("Save to Photos"); sleep(8); shot("61-raw-saved")
+    func test3Refuse() {
+        launch(); tap("Library"); sleep(1)
+        tap("Select"); tap("IMG_0102.JPG"); tap("IMG_0103.JPG"); tap("IMG_0101.JPG"); tap("Save to Photos"); sleep(6)
+        tap("IMG_0103.JPG"); sleep(1); tap("Delete"); sleep(1); tap("Delete"); sleep(1); shot("90-removed"); tap("Close")
+        iosAlert("Don’t Allow", "91-ios-ask"); shot("92-refused")
+        for n in ["IMG_0101.JPG", "IMG_0102.JPG", "IMG_0103.JPG"] { note("\(n) back: \(app.buttons[n].exists)") }
+        tap("IMG_0200.CR3"); sleep(2); tap("Edit"); sleep(5); tap("Curve")
+        let a = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.66))
+        a.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.58))); sleep(2); shot("93-curve")
         app.terminate()
     }
 
