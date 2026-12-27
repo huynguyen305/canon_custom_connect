@@ -1,4 +1,5 @@
 import SwiftUI
+import EOSCore
 
 /// Settings, full screen over the tabs: the camera connection, theme color, then short groups.
 /// Opens straight on a page when the caller asks for one (the connection from the shooting screen).
