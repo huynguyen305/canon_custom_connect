@@ -231,7 +231,7 @@ final class AppModel: ObservableObject {
         // Watch the USB port from launch: plugging the camera in connects it, no tap needed.
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 300_000_000)
-            self?.usb.start()
+            _ = self
         }
         StorageCleaner.runWeeklyIfDue()
         Demo.seed()
