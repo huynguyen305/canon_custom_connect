@@ -207,5 +207,11 @@ extension L10n {
         "Tím": "Violet",
         "Hồng": "Pink",
         "Ngọc": "Teal",
+        "Bù": "Exposure",
+        "Khi lưu": "Saving",
+        "chỉ trong app": "in app only",
+        "Khung 1:1": "1:1 frame",
+        "Khung 4:5": "4:5 frame",
+        "Khung 16:9": "16:9 frame",
     ]
 }
